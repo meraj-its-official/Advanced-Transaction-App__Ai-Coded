@@ -18,6 +18,8 @@ import { toNodeHandler } from 'better-auth/node';
 import { auth } from './auth/better-auth';
 import { ArcjetService } from './arcjet/arcjet.service';
 import { ArcjetSecurityLevel } from './arcjet/arcjet.decorators';
+import { PrismaService } from './prisma.service';
+import * as bcrypt from 'bcryptjs';
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise((resolve) => {
@@ -60,8 +62,10 @@ async function bootstrap() {
     allowedHeaders: ['Content-Type', 'Authorization', 'Cookie', 'X-Requested-With', 'Accept', 'Origin'],
   });
 
-  // Better Auth endpoints mounted at /api/auth/* with Arcjet protection
+  // Better Auth endpoints mounted at /api/auth/* with Arcjet protection and auto-account synchronization
   const arcjetService = app.get(ArcjetService);
+  const prismaService = app.get(PrismaService);
+
   app.use('/api/auth', async (req: any, res: any, next: any) => {
     const path = req.path || '';
     const isBetterAuthRoute =
@@ -69,6 +73,60 @@ async function bootstrap() {
       path.startsWith('/sign-up') ||
       path.startsWith('/callback') ||
       path.startsWith('/session');
+
+    // Auto-link legacy/custom auth users signing in through Better Auth email
+    if (path.startsWith('/sign-in/email') && req.method === 'POST') {
+      try {
+        const email = req.body?.email?.trim()?.toLowerCase();
+        const password = req.body?.password;
+        if (email && password) {
+          const user = await prismaService.user.findUnique({
+            where: { email },
+            include: { accounts: true },
+          });
+
+          if (user && user.passwordHash) {
+            const hasCredential = user.accounts.some(
+              (a: any) =>
+                a.providerId === 'credential' && a.accountId === user.id,
+            );
+
+            if (!hasCredential) {
+              const isMatch = await bcrypt.compare(password, user.passwordHash);
+              if (isMatch) {
+                await prismaService.account.create({
+                  data: {
+                    userId: user.id,
+                    accountId: user.id,
+                    providerId: 'credential',
+                    password: user.passwordHash,
+                  },
+                });
+                console.log(
+                  `[BetterAuth] Auto-linked credential account for user: ${email}`,
+                );
+              }
+            } else {
+              const credAccount = user.accounts.find(
+                (a: any) =>
+                  a.providerId === 'credential' && a.accountId === user.id,
+              );
+              if (credAccount && credAccount.password !== user.passwordHash) {
+                const isMatch = await bcrypt.compare(password, user.passwordHash);
+                if (isMatch) {
+                  await prismaService.account.update({
+                    where: { id: credAccount.id },
+                    data: { password: user.passwordHash },
+                  });
+                }
+              }
+            }
+          }
+        }
+      } catch (syncErr) {
+        // Silently continue and let Better Auth handle the request
+      }
+    }
 
     if (isBetterAuthRoute) {
       const level = path.startsWith('/sign-up')

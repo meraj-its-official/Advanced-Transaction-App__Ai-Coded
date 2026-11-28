@@ -1,6 +1,6 @@
-'use client';
+"use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from "react";
 import {
   Quote,
   ShieldCheck,
@@ -11,7 +11,7 @@ import {
   ChevronRight,
   Wallet,
   Lock,
-} from 'lucide-react';
+} from "lucide-react";
 
 export interface FinancialQuote {
   quote: string;
@@ -25,48 +25,48 @@ export interface FinancialQuote {
 export const FINANCIAL_QUOTES: FinancialQuote[] = [
   {
     quote:
-      'Do not save what is left after spending, but spend what is left after saving.',
-    author: 'Warren Buffett',
-    role: 'Chairman & CEO, Berkshire Hathaway',
-    tag: 'Disciplined Investing',
-    metric: '99.99%',
-    metricLabel: 'Uptime & Reliability',
+      "Do not save what is left after spending, but spend what is left after saving.",
+    author: "Warren Buffett",
+    role: "Chairman & CEO, Berkshire Hathaway",
+    tag: "Disciplined Investing",
+    metric: "99.99%",
+    metricLabel: "Uptime & Reliability",
   },
   {
     quote:
-      'A budget is not about limiting yourself; it is about telling your money where to go instead of wondering where it went.',
-    author: 'John C. Maxwell',
-    role: 'Leadership Strategist & Author',
-    tag: 'Smart Budgeting',
-    metric: '₹0',
-    metricLabel: 'Hidden Account Fees',
+      "A budget is not about limiting yourself; it is about telling your money where to go instead of wondering where it went.",
+    author: "John C. Maxwell",
+    role: "Leadership Strategist & Author",
+    tag: "Smart Budgeting",
+    metric: "₹0",
+    metricLabel: "Hidden Account Fees",
   },
   {
     quote:
-      'An investment in knowledge and financial awareness always pays the greatest and most enduring interest.',
-    author: 'Benjamin Franklin',
-    role: 'Founding Father & Polymath',
-    tag: 'Financial Wisdom',
-    metric: '< 2s',
-    metricLabel: 'Instant P2P Settlements',
+      "An investment in knowledge and financial awareness always pays the greatest and most enduring interest.",
+    author: "Benjamin Franklin",
+    role: "Founding Father & Polymath",
+    tag: "Financial Wisdom",
+    metric: "< 2s",
+    metricLabel: "Instant P2P Settlements",
   },
   {
     quote:
-      'True wealth is not about acquiring possessions; it is about having options, peace of mind, and financial sovereignty.',
-    author: 'Morgan Housel',
-    role: 'Author, The Psychology of Money',
-    tag: 'Financial Freedom',
-    metric: '256-Bit',
-    metricLabel: 'Bank-Grade AES Security',
+      "True wealth is not about acquiring possessions; it is about having options, peace of mind, and financial sovereignty.",
+    author: "Morgan Housel",
+    role: "Author, The Psychology of Money",
+    tag: "Financial Freedom",
+    metric: "256-Bit",
+    metricLabel: "Bank-Grade AES Security",
   },
   {
     quote:
-      'The habit of saving is itself an education. It fosters virtue, cultivates discipline, and empowers your future.',
-    author: 'T.T. Munger',
-    role: 'Philosopher & Essayist',
-    tag: 'Wealth Creation',
-    metric: '50k+',
-    metricLabel: 'Trusted Smart Wallets',
+      "The habit of saving is itself an education. It fosters virtue, cultivates discipline, and empowers your future.",
+    author: "T.T. Munger",
+    role: "Philosopher & Essayist",
+    tag: "Wealth Creation",
+    metric: "50k+",
+    metricLabel: "Trusted Smart Wallets",
   },
 ];
 
@@ -87,7 +87,7 @@ export function AuthCoverPanel() {
 
   const handlePrev = () => {
     setCurrentIndex((prev) =>
-      prev === 0 ? FINANCIAL_QUOTES.length - 1 : prev - 1
+      prev === 0 ? FINANCIAL_QUOTES.length - 1 : prev - 1,
     );
   };
 
@@ -111,6 +111,13 @@ export function AuthCoverPanel() {
 
       {/* Top Header & Brand */}
       <div className="relative z-10">
+        <div className="w-16 h-6 border-2 mb-5 gap-2 border-violet-600 bg-[#0d0d17] rounded-md flex items-center justify-center">
+          <span className="text-violet-600 font-bold text-sm">BETA</span>
+          <span className="relative flex items-center h-2 w-2">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-violet-500 opacity-75" />
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-violet-700" />
+          </span>
+        </div>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-violet-500 p-0.5 shadow-lg shadow-indigo-500/25 flex items-center justify-center">
@@ -161,18 +168,16 @@ export function AuthCoverPanel() {
             <div className="flex items-center gap-3.5">
               <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-indigo-500 to-violet-600 flex items-center justify-center font-bold text-white text-sm shadow-md">
                 {currentQuote.author
-                  .split(' ')
+                  .split(" ")
                   .map((n) => n[0])
-                  .join('')
+                  .join("")
                   .slice(0, 2)}
               </div>
               <div>
                 <h4 className="text-sm font-semibold text-white">
                   {currentQuote.author}
                 </h4>
-                <p className="text-xs text-slate-400">
-                  {currentQuote.role}
-                </p>
+                <p className="text-xs text-slate-400">{currentQuote.role}</p>
               </div>
             </div>
 
@@ -198,8 +203,8 @@ export function AuthCoverPanel() {
                 aria-label={`Go to quotation ${idx + 1}`}
                 className={`h-1.5 transition-all duration-300 rounded-full cursor-pointer ${
                   currentIndex === idx
-                    ? 'w-7 bg-indigo-500'
-                    : 'w-2 bg-[#252538] hover:bg-[#35354e]'
+                    ? "w-7 bg-indigo-500"
+                    : "w-2 bg-[#252538] hover:bg-[#35354e]"
                 }`}
               />
             ))}
@@ -268,11 +273,18 @@ export function AuthCoverPanel() {
 
         {/* Footer info */}
         <div className="flex items-center justify-between text-xs text-slate-500 pt-6 mt-6 border-t border-[#181826]">
-          <p>© {new Date().getFullYear()} PayFlow Technologies. All rights reserved.</p>
+          <p>
+            © {new Date().getFullYear()} PayFlow Technologies. All rights
+            reserved.
+          </p>
           <div className="flex items-center gap-4">
-            <span className="hover:text-slate-400 cursor-pointer">Privacy Policy</span>
+            <span className="hover:text-slate-400 cursor-pointer">
+              Privacy Policy
+            </span>
             <span>•</span>
-            <span className="hover:text-slate-400 cursor-pointer">Terms of Service</span>
+            <span className="hover:text-slate-400 cursor-pointer">
+              Terms of Service
+            </span>
           </div>
         </div>
       </div>

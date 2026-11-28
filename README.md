@@ -435,52 +435,59 @@ ARCJET_MODE="DRY_RUN"
 
 ## 📡 API Documentation
 
-> **Dual Route Compatibility**: Authentication endpoints are registered under both `/api/auth/*` and `/auth/*` interchangeably. Better Auth endpoints are mounted directly under `/api/auth/*`.
+> **Unified Routing & Protection**: All authentication endpoints are served under `/api/auth/*` (with `/auth/*` supported for backwards compatibility). Better Auth handles social OAuth and session-based authentication, while NestJS manages OTP verification, payment PIN security, and account lifecycle. Every single route is guarded by **Arcjet Enterprise Security**.
 
-### Authentication Endpoints
+### 1. Better Auth Authentication Suite (Primary)
 
-| Method   | Path (Dual Route)           | Auth   | Arcjet Tier | Description                                                 |
-| -------- | --------------------------- | ------ | ----------- | ----------------------------------------------------------- |
-| `POST`   | `/api/auth/register`        | ❌     | `SIGNUP`    | Create a new account (blocks disposable emails & bots)      |
-| `POST`   | `/api/auth/login`           | ❌     | `AUTH`      | Sign in with email + password (credential-stuffing defense) |
-| `POST`   | `/api/auth/logout`          | ✅ JWT | `STANDARD`  | Invalidate session (shield & bot protected)                 |
-| `POST`   | `/api/auth/refresh`         | ❌     | `STANDARD`  | Refresh access token (token bucket rate limited)            |
-| `GET`    | `/api/auth/me`              | ✅ JWT | `STANDARD`  | Get current user profile                                    |
-| `POST`   | `/api/auth/forgot-password` | ❌     | `AUTH`      | Send OTP to email + phone (prevents OTP flooding)           |
-| `POST`   | `/api/auth/reset-password`  | ❌     | `AUTH`      | Reset password with OTP (prevents brute-force)              |
-| `POST`   | `/api/auth/set-pin`         | ✅ JWT | `PIN`       | Create / change payment PIN (strict 5-attempt window)       |
-| `DELETE` | `/api/auth/account`         | ✅ JWT | `STANDARD`  | Soft-delete account                                         |
+Mounted at `/api/auth/*` and secured by Arcjet Express Middleware:
 
-### Better Auth Routes (Mounted at `/api/auth/*`)
+| Method | Endpoint | Auth Required | Arcjet Tier | Protection Rules | Description |
+|---|---|---|---|---|---|
+| `POST` | `/api/auth/sign-up/email` | ❌ None | `SIGNUP` | • Disposable email blocked (`validateEmail`)<br>• Zero bot tolerance<br>• Sliding window: 5 signups / 10 min | Register new user via Better Auth with email & password |
+| `POST` | `/api/auth/sign-in/email` | ❌ None | `AUTH` | • Credential-stuffing shield<br>• Bot blocked<br>• Sliding window: 10 attempts / 1 min | Sign in with email & password (with auto-credential sync) |
+| `GET` | `/api/auth/sign-in/google` | ❌ None | `AUTH` | • Bot blocked + Shield | Initiate Google OAuth 2.0 authentication redirect |
+| `GET` | `/api/auth/sign-in/github` | ❌ None | `AUTH` | • Bot blocked + Shield | Initiate GitHub OAuth authentication redirect |
+| `GET` | `/api/auth/callback/google` | ❌ None | `AUTH` | • Bot blocked + Shield | Google OAuth callback handler |
+| `GET` | `/api/auth/callback/github` | ❌ None | `AUTH` | • Bot blocked + Shield | GitHub OAuth callback handler |
+| `GET` | `/api/auth/session` | ❌ Cookie | `AUTH` | • Bot blocked + Shield | Retrieve active Better Auth session & authenticated user |
+| `POST` | `/api/auth/sign-out` | ✅ Session | `AUTH` | • Bot blocked + Shield | Invalidate Better Auth session and clear session cookie |
 
-| Method | Path                        | Arcjet Tier | Description                                            |
-| ------ | --------------------------- | ----------- | ------------------------------------------------------ |
-| `POST` | `/api/auth/sign-up/email`   | `SIGNUP`    | Email signup (disposable email deny + bot block)       |
-| `POST` | `/api/auth/sign-in/email`   | `AUTH`      | Email signin (credential stuffing defense + bot block) |
-| `GET`  | `/api/auth/sign-in/google`  | `AUTH`      | Redirect to Google OAuth                               |
-| `GET`  | `/api/auth/sign-in/github`  | `AUTH`      | Redirect to GitHub OAuth                               |
-| `GET`  | `/api/auth/callback/google` | `AUTH`      | Google OAuth callback                                  |
-| `GET`  | `/api/auth/callback/github` | `AUTH`      | GitHub OAuth callback                                  |
-| `GET`  | `/api/auth/session`         | `AUTH`      | Get current Better Auth session                        |
-| `POST` | `/api/auth/sign-out`        | `AUTH`      | Invalidate Better Auth session                         |
+### 2. Account Security, Recovery & PIN Endpoints
 
-### Wallet Endpoints
+Guarded by NestJS Controller Decorators & Global `ArcjetSecurityGuard`:
 
-| Method | Path                     | Auth   | Arcjet Tier | Description               |
-| ------ | ------------------------ | ------ | ----------- | ------------------------- |
-| `GET`  | `/api/wallet`            | ✅ JWT | —           | Get wallet balance & info |
-| `POST` | `/api/wallet/add-money`  | ✅ JWT | `FINANCIAL` | Add funds to wallet       |
-| `POST` | `/api/wallet/withdraw`   | ✅ JWT | `FINANCIAL` | Withdraw to bank          |
-| `POST` | `/api/wallet/set-pin`    | ✅ JWT | `PIN`       | Set wallet payment PIN    |
-| `POST` | `/api/wallet/verify-pin` | ✅ JWT | `PIN`       | Verify payment PIN        |
+| Method | Endpoint (Dual Route) | Auth Required | Arcjet Tier | Protection Rules | Description |
+|---|---|---|---|---|---|
+| `POST` | `/api/auth/forgot-password` | ❌ None | `AUTH` | • OTP spam / flooding defense<br>• Bot blocked<br>• Rate limit: 10 req / 1 min | Send real verification OTP to user's Email (SMTP) & SMS |
+| `POST` | `/api/auth/reset-password` | ❌ None | `AUTH` | • OTP brute-force defense<br>• Bot blocked<br>• Rate limit: 10 req / 1 min | Verify OTP code and reset password with automatic DB sync |
+| `POST` | `/api/auth/set-pin` | ✅ Session / JWT | `PIN` | • Strict PIN brute-force defense<br>• Bot blocked<br>• Sliding window: 5 attempts / 5 min | Set or update 6-digit bcrypt-hashed payment PIN |
+| `GET` | `/api/auth/me` | ✅ Session / JWT | `STANDARD` | • Token bucket: capacity 200, refill 100/min<br>• Arcjet Shield + Bot detection | Get authenticated user profile & wallet status |
+| `GET` | `/api/auth/profile` | ✅ Session / JWT | `STANDARD` | • Token bucket: capacity 200, refill 100/min<br>• Arcjet Shield + Bot detection | Alias for `/api/auth/me` |
+| `POST` | `/api/auth/refresh` | ❌ None | `STANDARD` | • Token bucket rate limit<br>• Shield | Refresh expired JWT access token using refresh token |
+| `DELETE` | `/api/auth/account` | ✅ Session / JWT | `STANDARD` | • Shield + Bot detection | Soft-delete user account (requires confirmation) |
+| `POST` | `/api/auth/register` | ❌ None | `SIGNUP` | • Disposable email blocked<br>• Sliding window: 5 / 10 min | Direct NestJS registration (creates User + Better Auth Account) |
+| `POST` | `/api/auth/login` | ❌ None | `AUTH` | • Credential stuffing defense<br>• Rate limit: 10 req / 1 min | Direct NestJS login (supports phone number & email) |
+| `POST` | `/api/auth/logout` | ✅ Session / JWT | `STANDARD` | • Shield + Bot detection | Invalidate active JWT session |
 
-### Payments Endpoints
+### 3. Wallet Endpoints
 
-| Method | Path                        | Auth   | Arcjet Tier | Description                       |
-| ------ | --------------------------- | ------ | ----------- | --------------------------------- |
-| `POST` | `/api/payments/send`        | ✅ JWT | `FINANCIAL` | Send money to another user        |
-| `GET`  | `/api/payments/history`     | ✅ JWT | —           | Get paginated transaction history |
-| `GET`  | `/api/payments/history/:id` | ✅ JWT | —           | Get single transaction detail     |
+| Method | Path | Auth Required | Arcjet Tier | Protection Rules | Description |
+|---|---|---|---|---|---|
+| `GET` | `/api/wallet` | ✅ Session / JWT | `STANDARD` | Token bucket: 200 cap, 100/min | Get wallet balance, currency & recent transactions |
+| `GET` | `/api/wallet/balance` | ✅ Session / JWT | `STANDARD` | Token bucket: 200 cap, 100/min | Alias for balance retrieval |
+| `POST` | `/api/wallet/add-money` | ✅ Session / JWT | `FINANCIAL` | • Strict sliding window: 15 req / 1 min<br>• Zero bot tolerance<br>• Shield | Add funds to digital wallet from linked bank account |
+| `POST` | `/api/wallet/withdraw` | ✅ Session / JWT | `FINANCIAL` | • Strict sliding window: 15 req / 1 min<br>• Zero bot tolerance<br>• PIN required | Withdraw wallet funds to verified bank account |
+| `POST` | `/api/wallet/set-pin` | ✅ Session / JWT | `PIN` | Strict 5 attempts / 5 min | Set wallet payment PIN |
+| `POST` | `/api/wallet/verify-pin` | ✅ Session / JWT | `PIN` | Strict 5 attempts / 5 min | Verify payment PIN before initiating high-value transactions |
+
+### 4. Payments Endpoints
+
+| Method | Path | Auth Required | Arcjet Tier | Protection Rules | Description |
+|---|---|---|---|---|---|
+| `POST` | `/api/payments/send` | ✅ Session / JWT | `FINANCIAL` | • Strict sliding window: 15 req / 1 min<br>• Zero bot tolerance<br>• Shield | Send P2P money to user by phone number or wallet ID |
+| `GET` | `/api/payments/recipients` | ✅ Session / JWT | `STANDARD` | Token bucket: 200 cap, 100/min | Search recipient users by phone or name |
+| `GET` | `/api/payments/history` | ✅ Session / JWT | `STANDARD` | Token bucket: 200 cap, 100/min | Get paginated transaction history with type/search filters |
+| `GET` | `/api/payments/history/:id` | ✅ Session / JWT | `STANDARD` | Token bucket: 200 cap, 100/min | Get single transaction detail |
 
 ### Analytics Endpoints
 
@@ -550,14 +557,18 @@ PayFlow uses [Arcjet](https://arcjet.com/) as a first-class, multi-layered secur
 | `STANDARD`  | All other API routes (`/me`, `/logout`, `/refresh`, `/history`, `/analytics`, etc.)     | • **Token Bucket Rate Limiting**: Capacity 200, refill 100/min<br>• **Arcjet Shield** + **Bot Detection** enabled by default                                                        |
 | `EDGE`      | Frontend Next.js routes (`middleware.ts`)                                               | • **Shield** + **Bot Detection** + **Sliding Window** (120 req/min)                                                                                                                 |
 
-### Better Auth Sessions
+### Better Auth Sessions & Bi-Directional Credential Sync
 
-Better Auth issues server-side sessions stored in the database alongside JWT tokens. The dual-mode guard:
+Better Auth issues server-side sessions stored in the database alongside JWT tokens. The architecture features complete interoperability:
 
-1. Checks for a valid Better Auth session cookie first
-2. Falls back to Bearer JWT token validation
-
-This ensures both social-login users (session-based) and API consumers (JWT-based) are authenticated uniformly.
+1. **Dual-Mode Guard**: Checks for a valid Better Auth session cookie first, falling back to Bearer JWT token validation. Both session-based browser users and token-based API clients work uniformly.
+2. **Unified Password Hashing**: Better Auth is configured to use `bcrypt` with `bcrypt.compare`, ensuring 100% hash format compatibility with custom NestJS auth.
+3. **Automatic Credential Account Linking**: When users registered via custom auth sign in through Better Auth (`/api/auth/sign-in/email`), an active synchronization middleware validates their credentials against `User.passwordHash` and automatically links an `Account` record, eliminating `401 Unauthorized` mismatches.
+4. **Bi-Directional Sync**:
+   - Registering via `/auth/register` creates both `User.passwordHash` and a Better Auth `Account`.
+   - Registering via `/api/auth/sign-up/email` sets `User.passwordHash` via database hooks.
+   - Password reset via OTP updates both `User.passwordHash` and `Account.password` atomically.
+   - Dual-input login (email vs phone number) intelligently routes emails through Better Auth and phone numbers through custom auth.
 
 ### Payment PIN
 

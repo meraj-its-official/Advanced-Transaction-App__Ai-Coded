@@ -1,16 +1,20 @@
-'use client';
+"use client";
 
-import React, { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-import { Sidebar } from '@/components/layout/sidebar';
-import { Header } from '@/components/layout/header';
-import { ProfileModal } from '@/components/features/profile-modal';
-import { useAuthStore } from '@/store/auth.store';
-import { getAccessToken } from '@/lib/auth';
-import { authClient } from '@/lib/better-auth-client';
-import { Loader2 } from 'lucide-react';
+import React, { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { Sidebar } from "@/components/layout/sidebar";
+import { Header } from "@/components/layout/header";
+import { ProfileModal } from "@/components/features/profile-modal";
+import { useAuthStore } from "@/store/auth.store";
+import { getAccessToken } from "@/lib/auth";
+import { authClient } from "@/lib/better-auth-client";
+import { Loader2 } from "lucide-react";
 
-export default function DashboardLayout({ children }: { children: React.ReactNode }) {
+export default function DashboardLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   const router = useRouter();
   const { isAuthenticated, isLoading } = useAuthStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -26,10 +30,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         try {
           const session = await authClient.getSession();
           if (!session?.data?.user) {
-            router.push('/login');
+            router.push("/login");
           }
         } catch {
-          router.push('/login');
+          router.push("/login");
         }
       }
     };
@@ -37,7 +41,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, [router]);
 
   const handleToggleMenu = () => {
-    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
       setMobileMenuOpen((prev) => !prev);
     } else {
       setIsSidebarVisible((prev) => !prev);
@@ -73,6 +77,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           isSidebarVisible={isSidebarVisible}
         />
         <main className="flex-1 p-4 md:p-8 max-w-7xl w-full mx-auto overflow-x-hidden">
+          <div className="w-16 h-6 border-2 mb-2 md:mb-4 lg:mb-5 gap-2 border-violet-600 bg-[#0d0d17] rounded-md flex items-center justify-center">
+            <span className="text-violet-600 font-bold text-sm">BETA</span>
+            <span className="relative flex items-center h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-violet-500 opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-violet-700" />
+            </span>
+          </div>
           {children}
         </main>
       </div>

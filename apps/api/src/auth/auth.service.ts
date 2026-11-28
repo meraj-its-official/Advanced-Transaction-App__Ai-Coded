@@ -50,7 +50,7 @@ export class AuthService {
     const hashedPassword = await bcrypt.hash(dto.password, 12);
     const hashedPin = dto.pin ? await bcrypt.hash(dto.pin, 10) : null;
 
-    // Create user + wallet in a single transaction
+    // Create user + account + wallet in a single transaction
     const user = await this.prisma.$transaction(async (tx: any) => {
       const newUser = await tx.user.create({
         data: {
@@ -59,6 +59,16 @@ export class AuthService {
           phone: cleanPhone,
           passwordHash: hashedPassword,
           pin: hashedPin,
+        },
+      });
+
+      // Synchronize Better Auth credential account
+      await tx.account.create({
+        data: {
+          userId: newUser.id,
+          accountId: newUser.id,
+          providerId: "credential",
+          password: hashedPassword,
         },
       });
 
@@ -344,7 +354,9 @@ export class AuthService {
       throw new UnauthorizedException("Invalid or expired verification code");
     }
 
-    // Mark token as used + reset password atomically
+    const hashedPassword = await bcrypt.hash(newPassword, 12);
+
+    // Mark token as used + reset password atomically across User and Better Auth Account
     await this.prisma.$transaction([
       this.prisma.passwordResetToken.update({
         where: { id: validToken.id },
@@ -352,7 +364,11 @@ export class AuthService {
       }),
       this.prisma.user.update({
         where: { id: user.id },
-        data: { passwordHash: await bcrypt.hash(newPassword, 12) },
+        data: { passwordHash: hashedPassword },
+      }),
+      this.prisma.account.updateMany({
+        where: { userId: user.id, providerId: "credential" },
+        data: { password: hashedPassword },
       }),
     ]);
 

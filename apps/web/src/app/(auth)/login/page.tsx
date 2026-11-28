@@ -154,59 +154,64 @@ export default function LoginPage() {
     try {
       setLoading(true);
 
-      // 1. Try Better Auth email sign in first
+      const identifier = values.email.trim();
+      const isEmail = identifier.includes("@");
+
+      // 1. Try Better Auth email sign in first (when an email is provided)
       let betterAuthSuccess = false;
-      try {
-        const { data, error } = await authClient.signIn.email({
-          email: values.email.trim(),
-          password: values.password,
-        });
+      if (isEmail) {
+        try {
+          const { data, error } = await authClient.signIn.email({
+            email: identifier,
+            password: values.password,
+          });
 
-        if (!error && data?.user) {
-          betterAuthSuccess = true;
-          const sessionRes = await authClient.getSession();
-          if (sessionRes?.data?.session?.token) {
-            setTokens(
-              sessionRes.data.session.token,
-              sessionRes.data.session.token,
-            );
+          if (!error && data?.user) {
+            betterAuthSuccess = true;
+            const sessionRes = await authClient.getSession();
+            if (sessionRes?.data?.session?.token) {
+              setTokens(
+                sessionRes.data.session.token,
+                sessionRes.data.session.token,
+              );
+            }
+
+            try {
+              const [profileRes, walletRes] = await Promise.all([
+                api.get("/auth/profile"),
+                api.get("/wallet"),
+              ]);
+              setUser(profileRes.data?.data || profileRes.data);
+              setWallet(walletRes.data?.data || walletRes.data);
+            } catch {
+              setUser({
+                id: data.user.id,
+                name: data.user.name || "User",
+                email: data.user.email,
+                phone: (data.user as { phone?: string }).phone || "",
+                avatar: data.user.image || undefined,
+                isVerified:
+                  (data.user as { emailVerified?: boolean }).emailVerified ||
+                  false,
+                hasPin: false,
+                createdAt: data.user.createdAt
+                  ? new Date(data.user.createdAt).toISOString()
+                  : new Date().toISOString(),
+              });
+            }
+
+            toast.success(`Welcome back, ${data.user.name || "User"}!`);
+            router.push("/dashboard");
+            return;
           }
-
-          try {
-            const [profileRes, walletRes] = await Promise.all([
-              api.get("/auth/profile"),
-              api.get("/wallet"),
-            ]);
-            setUser(profileRes.data?.data || profileRes.data);
-            setWallet(walletRes.data?.data || walletRes.data);
-          } catch {
-            setUser({
-              id: data.user.id,
-              name: data.user.name || "User",
-              email: data.user.email,
-              phone: (data.user as { phone?: string }).phone || "",
-              avatar: data.user.image || undefined,
-              isVerified:
-                (data.user as { emailVerified?: boolean }).emailVerified ||
-                false,
-              hasPin: false,
-              createdAt: data.user.createdAt
-                ? new Date(data.user.createdAt).toISOString()
-                : new Date().toISOString(),
-            });
-          }
-
-          toast.success(`Welcome back, ${data.user.name || "User"}!`);
-          router.push("/dashboard");
-          return;
+        } catch {
+          // Fallback to legacy custom auth
         }
-      } catch {
-        // Fallback to legacy custom auth
       }
 
       // 2. Fall back to custom auth API (for phone number or legacy seed users)
       if (!betterAuthSuccess) {
-        const res = await authApi.login(values.email, values.password);
+        const res = await authApi.login(identifier, values.password);
         const data = res.data?.data || res.data;
 
         if (!data?.accessToken) {

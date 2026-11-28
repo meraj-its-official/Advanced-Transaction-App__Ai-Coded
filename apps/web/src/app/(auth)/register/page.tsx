@@ -88,7 +88,8 @@ export default function RegisterPage() {
           email: values.email.trim(),
           password: values.password,
           name: values.name.trim(),
-        });
+          phone: values.phone.replace(/^\+91/, "").replace(/\D/g, ""),
+        } as any);
         if (!error && data?.user) {
           betterAuthSuccess = true;
           toast.success(

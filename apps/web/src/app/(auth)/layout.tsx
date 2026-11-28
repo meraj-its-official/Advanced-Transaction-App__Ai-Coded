@@ -1,6 +1,6 @@
-import React from 'react';
-import { AuthCoverPanel } from '@/components/auth/auth-cover-panel';
-import { Wallet, Sparkles, ShieldCheck } from 'lucide-react';
+import React from "react";
+import { AuthCoverPanel } from "@/components/auth/auth-cover-panel";
+import { Wallet, Sparkles, ShieldCheck } from "lucide-react";
 
 export default function AuthLayout({
   children,
@@ -19,6 +19,13 @@ export default function AuthLayout({
 
         {/* Mobile Header Banner (Visible only on < lg screens) */}
         <div className="lg:hidden w-full max-w-md pt-4 pb-2">
+          <div className="w-12 h-4 border mb-2 gap-1 border-violet-600 bg-[#0d0d17] rounded-md flex items-center justify-center">
+            <span className="text-violet-600 font-bold text-xs">BETA</span>
+            <span className="relative flex items-center h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-violet-500 opacity-75" />
+              <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-violet-700" />
+            </span>
+          </div>
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-indigo-600 to-violet-500 p-0.5 flex items-center justify-center shadow-md">
@@ -44,8 +51,13 @@ export default function AuthLayout({
           <div className="p-3 rounded-xl bg-[#12121e] border border-[#1e1e30] flex items-start gap-2.5 text-xs text-slate-300 shadow-sm">
             <Sparkles className="w-3.5 h-3.5 text-indigo-400 shrink-0 mt-0.5" />
             <p className="text-[11px] leading-relaxed text-slate-300">
-              <span className="italic">&ldquo;Do not save what is left after spending, but spend what is left after saving.&rdquo;</span>
-              <span className="block font-semibold text-indigo-400 mt-0.5">— Warren Buffett</span>
+              <span className="italic">
+                &ldquo;Do not save what is left after spending, but spend what
+                is left after saving.&rdquo;
+              </span>
+              <span className="block font-semibold text-indigo-400 mt-0.5">
+                — Warren Buffett
+              </span>
             </p>
           </div>
         </div>
