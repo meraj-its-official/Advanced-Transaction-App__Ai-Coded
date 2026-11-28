@@ -200,11 +200,11 @@ Wallet-Web-App/
 ┌─────────────────────────────────────────────────────────────────┐
 │                        Client Browser                           │
 │           Next.js 14 App (Tailwind + Zustand + BA client)       │
-│           Arcjet Edge Middleware (shield + bot + rate-limit)     │
+│           Arcjet Edge Middleware (shield + bot + rate-limit)    │
 └──────────────────────────┬──────────────────────────────────────┘
                            │ HTTPS / REST
-┌──────────────────────────▼──────────────────────────────────────┐
-│                    NestJS API (port 5000)                        │
+┌──────────────────────────▼─────────────────────────────────────┐
+│                    NestJS API (port 5000)                      │
 │  ┌──────────┐  ┌────────────┐  ┌──────────┐  ┌──────────────┐  │
 │  │ Arcjet   │  │ Better Auth│  │ Passport │  │  OTP Delivery│  │
 │  │ Guard    │  │ /api/auth/*│  │ JWT Guard│  │  (Email+SMS) │  │
@@ -213,13 +213,13 @@ Wallet-Web-App/
 │  │  Auth    │  │  Wallet    │  │ Payments │  │  Analytics   │  │
 │  │ Module   │  │  Module    │  │  Module  │  │  Module      │  │
 │  └──────────┘  └────────────┘  └──────────┘  └──────────────┘  │
-└───────────────────────────┬─────────────────────────────────────┘
+└───────────────────────────┬────────────────────────────────────┘
                             │ Prisma ORM
          ┌──────────────────┼──────────────────┐
          │                  │                  │
    ┌─────▼─────┐     ┌──────▼─────┐    ┌──────▼──────┐
    │PostgreSQL │     │   Redis    │    │   Arcjet    │
-   │   (DB)   │     │  (Cache)   │    │   Cloud     │
+   │   (DB)    │     │  (Cache)   │    │   Cloud     │
    └───────────┘     └────────────┘    └─────────────┘
 ```
 
@@ -441,53 +441,53 @@ ARCJET_MODE="DRY_RUN"
 
 Mounted at `/api/auth/*` and secured by Arcjet Express Middleware:
 
-| Method | Endpoint | Auth Required | Arcjet Tier | Protection Rules | Description |
-|---|---|---|---|---|---|
-| `POST` | `/api/auth/sign-up/email` | ❌ None | `SIGNUP` | • Disposable email blocked (`validateEmail`)<br>• Zero bot tolerance<br>• Sliding window: 5 signups / 10 min | Register new user via Better Auth with email & password |
-| `POST` | `/api/auth/sign-in/email` | ❌ None | `AUTH` | • Credential-stuffing shield<br>• Bot blocked<br>• Sliding window: 10 attempts / 1 min | Sign in with email & password (with auto-credential sync) |
-| `GET` | `/api/auth/sign-in/google` | ❌ None | `AUTH` | • Bot blocked + Shield | Initiate Google OAuth 2.0 authentication redirect |
-| `GET` | `/api/auth/sign-in/github` | ❌ None | `AUTH` | • Bot blocked + Shield | Initiate GitHub OAuth authentication redirect |
-| `GET` | `/api/auth/callback/google` | ❌ None | `AUTH` | • Bot blocked + Shield | Google OAuth callback handler |
-| `GET` | `/api/auth/callback/github` | ❌ None | `AUTH` | • Bot blocked + Shield | GitHub OAuth callback handler |
-| `GET` | `/api/auth/session` | ❌ Cookie | `AUTH` | • Bot blocked + Shield | Retrieve active Better Auth session & authenticated user |
-| `POST` | `/api/auth/sign-out` | ✅ Session | `AUTH` | • Bot blocked + Shield | Invalidate Better Auth session and clear session cookie |
+| Method | Endpoint                    | Auth Required | Arcjet Tier | Protection Rules                                                                                             | Description                                               |
+| ------ | --------------------------- | ------------- | ----------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| `POST` | `/api/auth/sign-up/email`   | ❌ None       | `SIGNUP`    | • Disposable email blocked (`validateEmail`)<br>• Zero bot tolerance<br>• Sliding window: 5 signups / 10 min | Register new user via Better Auth with email & password   |
+| `POST` | `/api/auth/sign-in/email`   | ❌ None       | `AUTH`      | • Credential-stuffing shield<br>• Bot blocked<br>• Sliding window: 10 attempts / 1 min                       | Sign in with email & password (with auto-credential sync) |
+| `GET`  | `/api/auth/sign-in/google`  | ❌ None       | `AUTH`      | • Bot blocked + Shield                                                                                       | Initiate Google OAuth 2.0 authentication redirect         |
+| `GET`  | `/api/auth/sign-in/github`  | ❌ None       | `AUTH`      | • Bot blocked + Shield                                                                                       | Initiate GitHub OAuth authentication redirect             |
+| `GET`  | `/api/auth/callback/google` | ❌ None       | `AUTH`      | • Bot blocked + Shield                                                                                       | Google OAuth callback handler                             |
+| `GET`  | `/api/auth/callback/github` | ❌ None       | `AUTH`      | • Bot blocked + Shield                                                                                       | GitHub OAuth callback handler                             |
+| `GET`  | `/api/auth/session`         | ❌ Cookie     | `AUTH`      | • Bot blocked + Shield                                                                                       | Retrieve active Better Auth session & authenticated user  |
+| `POST` | `/api/auth/sign-out`        | ✅ Session    | `AUTH`      | • Bot blocked + Shield                                                                                       | Invalidate Better Auth session and clear session cookie   |
 
 ### 2. Account Security, Recovery & PIN Endpoints
 
 Guarded by NestJS Controller Decorators & Global `ArcjetSecurityGuard`:
 
-| Method | Endpoint (Dual Route) | Auth Required | Arcjet Tier | Protection Rules | Description |
-|---|---|---|---|---|---|
-| `POST` | `/api/auth/forgot-password` | ❌ None | `AUTH` | • OTP spam / flooding defense<br>• Bot blocked<br>• Rate limit: 10 req / 1 min | Send real verification OTP to user's Email (SMTP) & SMS |
-| `POST` | `/api/auth/reset-password` | ❌ None | `AUTH` | • OTP brute-force defense<br>• Bot blocked<br>• Rate limit: 10 req / 1 min | Verify OTP code and reset password with automatic DB sync |
-| `POST` | `/api/auth/set-pin` | ✅ Session / JWT | `PIN` | • Strict PIN brute-force defense<br>• Bot blocked<br>• Sliding window: 5 attempts / 5 min | Set or update 6-digit bcrypt-hashed payment PIN |
-| `GET` | `/api/auth/me` | ✅ Session / JWT | `STANDARD` | • Token bucket: capacity 200, refill 100/min<br>• Arcjet Shield + Bot detection | Get authenticated user profile & wallet status |
-| `GET` | `/api/auth/profile` | ✅ Session / JWT | `STANDARD` | • Token bucket: capacity 200, refill 100/min<br>• Arcjet Shield + Bot detection | Alias for `/api/auth/me` |
-| `POST` | `/api/auth/refresh` | ❌ None | `STANDARD` | • Token bucket rate limit<br>• Shield | Refresh expired JWT access token using refresh token |
-| `DELETE` | `/api/auth/account` | ✅ Session / JWT | `STANDARD` | • Shield + Bot detection | Soft-delete user account (requires confirmation) |
-| `POST` | `/api/auth/register` | ❌ None | `SIGNUP` | • Disposable email blocked<br>• Sliding window: 5 / 10 min | Direct NestJS registration (creates User + Better Auth Account) |
-| `POST` | `/api/auth/login` | ❌ None | `AUTH` | • Credential stuffing defense<br>• Rate limit: 10 req / 1 min | Direct NestJS login (supports phone number & email) |
-| `POST` | `/api/auth/logout` | ✅ Session / JWT | `STANDARD` | • Shield + Bot detection | Invalidate active JWT session |
+| Method   | Endpoint (Dual Route)       | Auth Required    | Arcjet Tier | Protection Rules                                                                          | Description                                                     |
+| -------- | --------------------------- | ---------------- | ----------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `POST`   | `/api/auth/forgot-password` | ❌ None          | `AUTH`      | • OTP spam / flooding defense<br>• Bot blocked<br>• Rate limit: 10 req / 1 min            | Send real verification OTP to user's Email (SMTP) & SMS         |
+| `POST`   | `/api/auth/reset-password`  | ❌ None          | `AUTH`      | • OTP brute-force defense<br>• Bot blocked<br>• Rate limit: 10 req / 1 min                | Verify OTP code and reset password with automatic DB sync       |
+| `POST`   | `/api/auth/set-pin`         | ✅ Session / JWT | `PIN`       | • Strict PIN brute-force defense<br>• Bot blocked<br>• Sliding window: 5 attempts / 5 min | Set or update 6-digit bcrypt-hashed payment PIN                 |
+| `GET`    | `/api/auth/me`              | ✅ Session / JWT | `STANDARD`  | • Token bucket: capacity 200, refill 100/min<br>• Arcjet Shield + Bot detection           | Get authenticated user profile & wallet status                  |
+| `GET`    | `/api/auth/profile`         | ✅ Session / JWT | `STANDARD`  | • Token bucket: capacity 200, refill 100/min<br>• Arcjet Shield + Bot detection           | Alias for `/api/auth/me`                                        |
+| `POST`   | `/api/auth/refresh`         | ❌ None          | `STANDARD`  | • Token bucket rate limit<br>• Shield                                                     | Refresh expired JWT access token using refresh token            |
+| `DELETE` | `/api/auth/account`         | ✅ Session / JWT | `STANDARD`  | • Shield + Bot detection                                                                  | Soft-delete user account (requires confirmation)                |
+| `POST`   | `/api/auth/register`        | ❌ None          | `SIGNUP`    | • Disposable email blocked<br>• Sliding window: 5 / 10 min                                | Direct NestJS registration (creates User + Better Auth Account) |
+| `POST`   | `/api/auth/login`           | ❌ None          | `AUTH`      | • Credential stuffing defense<br>• Rate limit: 10 req / 1 min                             | Direct NestJS login (supports phone number & email)             |
+| `POST`   | `/api/auth/logout`          | ✅ Session / JWT | `STANDARD`  | • Shield + Bot detection                                                                  | Invalidate active JWT session                                   |
 
 ### 3. Wallet Endpoints
 
-| Method | Path | Auth Required | Arcjet Tier | Protection Rules | Description |
-|---|---|---|---|---|---|
-| `GET` | `/api/wallet` | ✅ Session / JWT | `STANDARD` | Token bucket: 200 cap, 100/min | Get wallet balance, currency & recent transactions |
-| `GET` | `/api/wallet/balance` | ✅ Session / JWT | `STANDARD` | Token bucket: 200 cap, 100/min | Alias for balance retrieval |
-| `POST` | `/api/wallet/add-money` | ✅ Session / JWT | `FINANCIAL` | • Strict sliding window: 15 req / 1 min<br>• Zero bot tolerance<br>• Shield | Add funds to digital wallet from linked bank account |
-| `POST` | `/api/wallet/withdraw` | ✅ Session / JWT | `FINANCIAL` | • Strict sliding window: 15 req / 1 min<br>• Zero bot tolerance<br>• PIN required | Withdraw wallet funds to verified bank account |
-| `POST` | `/api/wallet/set-pin` | ✅ Session / JWT | `PIN` | Strict 5 attempts / 5 min | Set wallet payment PIN |
-| `POST` | `/api/wallet/verify-pin` | ✅ Session / JWT | `PIN` | Strict 5 attempts / 5 min | Verify payment PIN before initiating high-value transactions |
+| Method | Path                     | Auth Required    | Arcjet Tier | Protection Rules                                                                  | Description                                                  |
+| ------ | ------------------------ | ---------------- | ----------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `GET`  | `/api/wallet`            | ✅ Session / JWT | `STANDARD`  | Token bucket: 200 cap, 100/min                                                    | Get wallet balance, currency & recent transactions           |
+| `GET`  | `/api/wallet/balance`    | ✅ Session / JWT | `STANDARD`  | Token bucket: 200 cap, 100/min                                                    | Alias for balance retrieval                                  |
+| `POST` | `/api/wallet/add-money`  | ✅ Session / JWT | `FINANCIAL` | • Strict sliding window: 15 req / 1 min<br>• Zero bot tolerance<br>• Shield       | Add funds to digital wallet from linked bank account         |
+| `POST` | `/api/wallet/withdraw`   | ✅ Session / JWT | `FINANCIAL` | • Strict sliding window: 15 req / 1 min<br>• Zero bot tolerance<br>• PIN required | Withdraw wallet funds to verified bank account               |
+| `POST` | `/api/wallet/set-pin`    | ✅ Session / JWT | `PIN`       | Strict 5 attempts / 5 min                                                         | Set wallet payment PIN                                       |
+| `POST` | `/api/wallet/verify-pin` | ✅ Session / JWT | `PIN`       | Strict 5 attempts / 5 min                                                         | Verify payment PIN before initiating high-value transactions |
 
 ### 4. Payments Endpoints
 
-| Method | Path | Auth Required | Arcjet Tier | Protection Rules | Description |
-|---|---|---|---|---|---|
-| `POST` | `/api/payments/send` | ✅ Session / JWT | `FINANCIAL` | • Strict sliding window: 15 req / 1 min<br>• Zero bot tolerance<br>• Shield | Send P2P money to user by phone number or wallet ID |
-| `GET` | `/api/payments/recipients` | ✅ Session / JWT | `STANDARD` | Token bucket: 200 cap, 100/min | Search recipient users by phone or name |
-| `GET` | `/api/payments/history` | ✅ Session / JWT | `STANDARD` | Token bucket: 200 cap, 100/min | Get paginated transaction history with type/search filters |
-| `GET` | `/api/payments/history/:id` | ✅ Session / JWT | `STANDARD` | Token bucket: 200 cap, 100/min | Get single transaction detail |
+| Method | Path                        | Auth Required    | Arcjet Tier | Protection Rules                                                            | Description                                                |
+| ------ | --------------------------- | ---------------- | ----------- | --------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `POST` | `/api/payments/send`        | ✅ Session / JWT | `FINANCIAL` | • Strict sliding window: 15 req / 1 min<br>• Zero bot tolerance<br>• Shield | Send P2P money to user by phone number or wallet ID        |
+| `GET`  | `/api/payments/recipients`  | ✅ Session / JWT | `STANDARD`  | Token bucket: 200 cap, 100/min                                              | Search recipient users by phone or name                    |
+| `GET`  | `/api/payments/history`     | ✅ Session / JWT | `STANDARD`  | Token bucket: 200 cap, 100/min                                              | Get paginated transaction history with type/search filters |
+| `GET`  | `/api/payments/history/:id` | ✅ Session / JWT | `STANDARD`  | Token bucket: 200 cap, 100/min                                              | Get single transaction detail                              |
 
 ### Analytics Endpoints
 
@@ -722,13 +722,13 @@ Contributions are welcome! Please follow these steps:
 
 ## 📄 License
 
-This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
+This project is not licensed under the **ANY WHERE** — this project is self-hosted MPV/Prototypes.
 
 ---
 
 <div align="center">
 
-Built the Dream to Ease People's Life ❤️ as a Full-Stack Ai Engineer ~ **Md MERAJ ALAM**
+Built the Dream to Ease People's Life ❤️ as a Full-Stack Ai Engineer ~ **MD MERAJ ALAM**
 
 _"An investment in knowledge pays the best interest."_ — Benjamin Franklin
 
