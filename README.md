@@ -722,7 +722,7 @@ Contributions are welcome! Please follow these steps:
 
 ## 📄 License
 
-This project is not licensed under the **ANY WHERE** — this project is self-hosted MPV/Prototypes.
+This project is not licensed under the [ANY WHERE](https://x.com/meraj_alam13) — this project is self-hosted **MPV**.
 
 ---
 
