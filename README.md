@@ -215,8 +215,8 @@ Wallet-Web-App/
 │  └──────────┘  └────────────┘  └──────────┘  └──────────────┘  │
 └───────────────────────────┬────────────────────────────────────┘
                             │ Prisma ORM
-         ┌──────────────────┼──────────────────┐
-         │                  │                  │
+         ┌──────────────────┼─────────────────┐
+         │                  │                 │
    ┌─────▼─────┐     ┌──────▼─────┐    ┌──────▼──────┐
    │PostgreSQL │     │   Redis    │    │   Arcjet    │
    │   (DB)    │     │  (Cache)   │    │   Cloud     │
@@ -522,7 +522,7 @@ PayFlow uses [Arcjet](https://arcjet.com/) as a first-class, multi-layered secur
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
-│  Ring 1: Next.js Edge Middleware (@arcjet/next)                       │
+│  Ring 1: Next.js Edge Middleware (@arcjet/next)                        │
 │  Intercepts all browser traffic before reaching SSR/pages (120 req/m)  │
 └───────────────────────────────────┬────────────────────────────────────┘
                                     │
@@ -534,10 +534,10 @@ PayFlow uses [Arcjet](https://arcjet.com/) as a first-class, multi-layered secur
                                     │
                                     ▼
 ┌────────────────────────────────────────────────────────────────────────┐
-│  Ring 3: Global NestJS Guard (APP_GUARD: ArcjetSecurityGuard)         │
-│  Enforces route-level decorators across all NestJS Controllers:       │
+│  Ring 3: Global NestJS Guard (APP_GUARD: ArcjetSecurityGuard)          │
+│  Enforces route-level decorators across all NestJS Controllers:        │
 │  • @ArcjetSignup()    • @ArcjetAuth()       • @ArcjetPin()             │
-│  • @ArcjetFinancial() • STANDARD (default fallback for all routes)    │
+│  • @ArcjetFinancial() • STANDARD (default fallback for all routes)     │
 └───────────────────────────────────┬────────────────────────────────────┘
                                     │
            ┌────────────────────────┼────────────────────────┐
