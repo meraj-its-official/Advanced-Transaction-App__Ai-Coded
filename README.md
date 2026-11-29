@@ -229,6 +229,7 @@ Wallet-Web-App/
    └───────────┘     └────────────┘    └─────────────┘
 ```
 
+<img src="Docs\Architecture.gif" alt="Architecture Demo" width="1200" />
 ---
 
 ## 🚀 Getting Started
@@ -462,18 +463,18 @@ Mounted at `/api/auth/*` and secured by Arcjet Express Middleware:
 
 Guarded by NestJS Controller Decorators & Global `ArcjetSecurityGuard`:
 
-| Method   | Endpoint (Dual Route)       | Auth Required    | Arcjet Tier | Protection Rules                                                                          | Description                                                     |
-| -------- | --------------------------- | ---------------- | ----------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `POST`   | `/api/auth/forgot-password` | ❌ None          | `AUTH`      | • OTP spam / flooding defense<br>• Bot blocked<br>• Rate limit: 10 req / 1 min            | Send real verification OTP to user's Email (SMTP) & SMS         |
-| `POST`   | `/api/auth/reset-password`  | ❌ None          | `AUTH`      | • OTP brute-force defense<br>• Bot blocked<br>• Rate limit: 10 req / 1 min                | Verify OTP code and reset password with automatic DB sync       |
-| `POST`   | `/api/auth/set-pin`         | ✅ Session / JWT | `PIN`       | • Strict PIN brute-force defense<br>• Bot blocked<br>• Sliding window: 5 attempts / 5 min | Set or update 6-digit bcrypt-hashed payment PIN                 |
-| `GET`    | `/api/auth/me`              | ✅ Session / JWT | `STANDARD`  | • Token bucket: capacity 200, refill 100/min<br>• Arcjet Shield + Bot detection           | Get authenticated user profile & wallet status                  |
-| `GET`    | `/api/auth/profile`         | ✅ Session / JWT | `STANDARD`  | • Token bucket: capacity 200, refill 100/min<br>• Arcjet Shield + Bot detection           | Alias for `/api/auth/me`                                        |
-| `POST`   | `/api/auth/refresh`         | ❌ None          | `STANDARD`  | • Token bucket rate limit<br>• Shield                                                     | Refresh expired JWT access token using refresh token            |
+| Method   | Endpoint (Dual Route)       | Auth Required    | Arcjet Tier | Protection Rules                                                                          | Description                                                                                |
+| -------- | --------------------------- | ---------------- | ----------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `POST`   | `/api/auth/forgot-password` | ❌ None          | `AUTH`      | • OTP spam / flooding defense<br>• Bot blocked<br>• Rate limit: 10 req / 1 min            | Send real verification OTP to user's Email (SMTP) & SMS                                    |
+| `POST`   | `/api/auth/reset-password`  | ❌ None          | `AUTH`      | • OTP brute-force defense<br>• Bot blocked<br>• Rate limit: 10 req / 1 min                | Verify OTP code and reset password with automatic DB sync                                  |
+| `POST`   | `/api/auth/set-pin`         | ✅ Session / JWT | `PIN`       | • Strict PIN brute-force defense<br>• Bot blocked<br>• Sliding window: 5 attempts / 5 min | Set or update 6-digit bcrypt-hashed payment PIN                                            |
+| `GET`    | `/api/auth/me`              | ✅ Session / JWT | `STANDARD`  | • Token bucket: capacity 200, refill 100/min<br>• Arcjet Shield + Bot detection           | Get authenticated user profile & wallet status                                             |
+| `GET`    | `/api/auth/profile`         | ✅ Session / JWT | `STANDARD`  | • Token bucket: capacity 200, refill 100/min<br>• Arcjet Shield + Bot detection           | Alias for `/api/auth/me`                                                                   |
+| `POST`   | `/api/auth/refresh`         | ❌ None          | `STANDARD`  | • Token bucket rate limit<br>• Shield                                                     | Refresh expired JWT access token using refresh token                                       |
 | `DELETE` | `/api/auth/account`         | ✅ Session / JWT | `STANDARD`  | • Shield + Bot detection                                                                  | Soft-delete account: sets `isDeleted`, `deletedAt`, scrubs credentials & frees email/phone |
-| `POST`   | `/api/auth/register`        | ❌ None          | `SIGNUP`    | • Disposable email blocked<br>• Sliding window: 5 / 10 min                                | Direct NestJS registration (creates User + Better Auth Account) |
-| `POST`   | `/api/auth/login`           | ❌ None          | `AUTH`      | • Credential stuffing defense<br>• Rate limit: 10 req / 1 min                             | Direct NestJS login (supports phone number & email)             |
-| `POST`   | `/api/auth/logout`          | ✅ Session / JWT | `STANDARD`  | • Shield + Bot detection                                                                  | Invalidate active JWT session                                   |
+| `POST`   | `/api/auth/register`        | ❌ None          | `SIGNUP`    | • Disposable email blocked<br>• Sliding window: 5 / 10 min                                | Direct NestJS registration (creates User + Better Auth Account)                            |
+| `POST`   | `/api/auth/login`           | ❌ None          | `AUTH`      | • Credential stuffing defense<br>• Rate limit: 10 req / 1 min                             | Direct NestJS login (supports phone number & email)                                        |
+| `POST`   | `/api/auth/logout`          | ✅ Session / JWT | `STANDARD`  | • Shield + Bot detection                                                                  | Invalidate active JWT session                                                              |
 
 ### 3. Wallet Endpoints
 
