@@ -52,7 +52,13 @@
   - 📱 SMS via Twilio or Fast2SMS (Indian gateway)
   - 60-second resend cooldown with live countdown timer
 - **Payment PIN** creation, verification, and change
-- **Delete Account** (soft-delete) — requires typing `DELETE` to confirm
+- **Delete Account (Option B Soft-Delete & Data Scrubbing)**:
+  - Requires typing `DELETE` to confirm in the UI
+  - Sets `isDeleted: true` and logs exact timestamp in `deletedAt`
+  - Scrubs private credentials: wipes password hash, payment PIN, avatar, linked OAuth accounts, and bank accounts
+  - Revokes all active sessions immediately
+  - Frees original email & phone number so user can re-register in the future if desired
+  - Locks wallet while preserving historical ledger records for accounting integrity
 
 ### 💰 Digital Wallet
 
@@ -464,7 +470,7 @@ Guarded by NestJS Controller Decorators & Global `ArcjetSecurityGuard`:
 | `GET`    | `/api/auth/me`              | ✅ Session / JWT | `STANDARD`  | • Token bucket: capacity 200, refill 100/min<br>• Arcjet Shield + Bot detection           | Get authenticated user profile & wallet status                  |
 | `GET`    | `/api/auth/profile`         | ✅ Session / JWT | `STANDARD`  | • Token bucket: capacity 200, refill 100/min<br>• Arcjet Shield + Bot detection           | Alias for `/api/auth/me`                                        |
 | `POST`   | `/api/auth/refresh`         | ❌ None          | `STANDARD`  | • Token bucket rate limit<br>• Shield                                                     | Refresh expired JWT access token using refresh token            |
-| `DELETE` | `/api/auth/account`         | ✅ Session / JWT | `STANDARD`  | • Shield + Bot detection                                                                  | Soft-delete user account (requires confirmation)                |
+| `DELETE` | `/api/auth/account`         | ✅ Session / JWT | `STANDARD`  | • Shield + Bot detection                                                                  | Soft-delete account: sets `isDeleted`, `deletedAt`, scrubs credentials & frees email/phone |
 | `POST`   | `/api/auth/register`        | ❌ None          | `SIGNUP`    | • Disposable email blocked<br>• Sliding window: 5 / 10 min                                | Direct NestJS registration (creates User + Better Auth Account) |
 | `POST`   | `/api/auth/login`           | ❌ None          | `AUTH`      | • Credential stuffing defense<br>• Rate limit: 10 req / 1 min                             | Direct NestJS login (supports phone number & email)             |
 | `POST`   | `/api/auth/logout`          | ✅ Session / JWT | `STANDARD`  | • Shield + Bot detection                                                                  | Invalidate active JWT session                                   |

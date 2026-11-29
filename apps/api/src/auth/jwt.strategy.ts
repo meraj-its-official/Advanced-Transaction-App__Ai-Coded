@@ -34,12 +34,13 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         name: true,
         phone: true,
         isActive: true,
+        isDeleted: true,
         kycStatus: true,
       },
     });
 
-    if (!user || !user.isActive) {
-      throw new UnauthorizedException('User not found or inactive');
+    if (!user || !user.isActive || user.isDeleted) {
+      throw new UnauthorizedException('User account has been deleted or is inactive');
     }
 
     return { ...user, sessionId: payload.sessionId };

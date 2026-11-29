@@ -102,7 +102,7 @@ export class AuthService {
         ],
       },
     });
-    if (!user || !user.isActive) return null;
+    if (!user || !user.isActive || user.isDeleted) return null;
 
     let valid = false;
     if (user.passwordHash) {
@@ -386,58 +386,50 @@ export class AuthService {
     });
     if (!user) throw new NotFoundException("User not found");
 
-    // 1. Invalidate all user sessions
+    // 1. Invalidate and purge all user sessions (JWT & Better Auth)
     await this.prisma.session.deleteMany({ where: { userId } });
 
-    // 2. Clear reset tokens
+    // 2. Clear all linked OAuth & Credential accounts (Google, GitHub, password)
+    await this.prisma.account.deleteMany({ where: { userId } });
+
+    // 3. Clear reset tokens
     await this.prisma.passwordResetToken.deleteMany({ where: { userId } });
 
-    // 3. Clear notifications
+    // 4. Clear notifications
     await this.prisma.notification.deleteMany({ where: { userId } });
 
-    // 4. Clear bank accounts
+    // 5. Clear linked bank accounts
     await this.prisma.bankAccount.deleteMany({ where: { userId } });
 
-    // 5. Check if wallet has transactions
-    let hasTransactions = false;
+    // 6. Lock wallet if present
     if (user.wallet) {
-      const txnCount = await this.prisma.transaction.count({
-        where: {
-          OR: [
-            { fromWalletId: user.wallet.id },
-            { toWalletId: user.wallet.id },
-          ],
-        },
-      });
-      hasTransactions = txnCount > 0;
-    }
-
-    if (!hasTransactions) {
-      if (user.wallet) {
-        await this.prisma.wallet.delete({ where: { id: user.wallet.id } });
-      }
-      await this.prisma.user.delete({ where: { id: userId } });
-    } else {
-      // Soft-delete to preserve transaction references while freeing original email/phone and disabling login
       await this.prisma.wallet.update({
-        where: { id: user.wallet!.id },
+        where: { id: user.wallet.id },
         data: { isLocked: true },
       });
-      const rand = Math.floor(1000 + Math.random() * 9000);
-      await this.prisma.user.update({
-        where: { id: userId },
-        data: {
-          isActive: false,
-          email: `deleted_${userId.slice(-6)}_${Date.now()}@payflow.local`,
-          phone: `del_${rand}_${Date.now()}`,
-          name: "Deleted User",
-        },
-      });
     }
+
+    // 7. Soft delete user record & scrub all private/sensitive data (Option B)
+    // Frees original email and phone so user can re-register if desired,
+    // while preserving audit trails and financial ledger relations.
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        isDeleted: true,
+        deletedAt: new Date(),
+        isActive: false,
+        passwordHash: null,
+        pin: null,
+        image: null,
+        name: "Deleted User",
+        email: `deleted_${userId.slice(-6)}_${Date.now()}@deleted.payflow.local`,
+        phone: null,
+      },
+    });
 
     return {
       success: true,
-      message: "Account deleted successfully",
+      message: "Account deleted successfully and personal data scrubbed.",
     };
   }
 

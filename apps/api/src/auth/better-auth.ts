@@ -101,6 +101,8 @@ export const auth = betterAuth({
       pin: { type: "string", required: false },
       kycStatus: { type: "string", required: false, defaultValue: "PENDING" },
       isActive: { type: "boolean", required: false, defaultValue: true },
+      isDeleted: { type: "boolean", required: false, defaultValue: false },
+      deletedAt: { type: "date", required: false },
     },
   },
   databaseHooks: {

@@ -30,12 +30,13 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
             name: true,
             phone: true,
             isActive: true,
+            isDeleted: true,
             kycStatus: true,
             pin: true,
           },
         });
 
-        if (dbUser && dbUser.isActive) {
+        if (dbUser && dbUser.isActive && !dbUser.isDeleted) {
           request.user = {
             ...dbUser,
             sessionId: session.session.id,

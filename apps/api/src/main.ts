@@ -85,7 +85,7 @@ async function bootstrap() {
             include: { accounts: true },
           });
 
-          if (user && user.passwordHash) {
+          if (user && user.passwordHash && !user.isDeleted && user.isActive) {
             const hasCredential = user.accounts.some(
               (a: any) =>
                 a.providerId === 'credential' && a.accountId === user.id,
