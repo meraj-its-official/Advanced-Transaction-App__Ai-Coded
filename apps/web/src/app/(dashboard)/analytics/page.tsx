@@ -1,6 +1,6 @@
-'use client';
+"use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from "react";
 import {
   TrendingUp,
   TrendingDown,
@@ -11,7 +11,7 @@ import {
   Award,
   ArrowUpRight,
   ArrowDownLeft,
-} from 'lucide-react';
+} from "lucide-react";
 import {
   ResponsiveContainer,
   AreaChart,
@@ -24,11 +24,11 @@ import {
   Tooltip,
   CartesianGrid,
   Legend,
-} from 'recharts';
-import { Card } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { analyticsApi } from '@/lib/api';
-import { formatCurrency } from '@/lib/utils';
+} from "recharts";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { analyticsApi } from "@/lib/api";
+import { formatCurrency } from "@/lib/utils";
 
 interface MonthlyTrendItem {
   month: string;
@@ -43,29 +43,29 @@ interface CategoryItem {
 }
 
 export default function AnalyticsPage() {
-  const [timeRange, setTimeRange] = useState<'30D' | '90D' | '1Y'>('30D');
+  const [timeRange, setTimeRange] = useState<"30D" | "90D" | "1Y">("30D");
   const [loading, setLoading] = useState(false);
 
   const [trendData, setTrendData] = useState<MonthlyTrendItem[]>([
-    { month: 'Jan', spend: 0, income: 0 },
-    { month: 'Feb', spend: 0, income: 0 },
-    { month: 'Mar', spend: 0, income: 0 },
-    { month: 'Apr', spend: 0, income: 0 },
-    { month: 'May', spend: 0, income: 0 },
-    { month: 'Jun', spend: 0, income: 0 },
+    { month: "Jan", spend: 0, income: 0 },
+    { month: "Feb", spend: 0, income: 0 },
+    { month: "Mar", spend: 0, income: 0 },
+    { month: "Apr", spend: 0, income: 0 },
+    { month: "May", spend: 0, income: 0 },
+    { month: "Jun", spend: 0, income: 0 },
   ]);
 
   const [categoryData, setCategoryData] = useState<CategoryItem[]>([
-    { name: 'Transfers', value: 0, color: '#6366f1' },
-    { name: 'Withdrawals', value: 0, color: '#8b5cf6' },
-    { name: 'Utilities', value: 0, color: '#ec4899' },
+    { name: "Transfers", value: 0, color: "#6366f1" },
+    { name: "Withdrawals", value: 0, color: "#8b5cf6" },
+    { name: "Utilities", value: 0, color: "#ec4899" },
   ]);
 
   const [metrics, setMetrics] = useState({
     avgTransaction: 0,
     biggestTransaction: 0,
-    busiestDay: 'No activity',
-    savingsRate: '0%',
+    busiestDay: "No activity",
+    savingsRate: "0%",
     totalOutflow: 0,
     totalInflow: 0,
   });
@@ -74,7 +74,7 @@ export default function AnalyticsPage() {
     async function fetchAnalytics() {
       try {
         setLoading(true);
-        const months = timeRange === '30D' ? 1 : timeRange === '90D' ? 3 : 12;
+        const months = timeRange === "30D" ? 1 : timeRange === "90D" ? 3 : 12;
         const res = await analyticsApi.getSpendingTrend(months);
         const data = res.data?.data || res.data;
 
@@ -91,15 +91,15 @@ export default function AnalyticsPage() {
             setMetrics({
               avgTransaction: data.metrics.avgTransaction ?? 0,
               biggestTransaction: data.metrics.biggestTransaction ?? 0,
-              busiestDay: data.metrics.busiestDay ?? 'No activity',
-              savingsRate: data.metrics.savingsRate ?? '0%',
+              busiestDay: data.metrics.busiestDay ?? "No activity",
+              savingsRate: data.metrics.savingsRate ?? "0%",
               totalOutflow: data.metrics.totalOutflow ?? 0,
               totalInflow: data.metrics.totalInflow ?? 0,
             });
           }
         }
       } catch (err) {
-        console.error('Failed to load analytics data:', err);
+        console.error("Failed to load analytics data:", err);
       } finally {
         setLoading(false);
       }
@@ -122,17 +122,21 @@ export default function AnalyticsPage() {
 
         {/* Time Selector */}
         <div className="flex items-center gap-1.5 p-1 bg-[#12121a] rounded-xl border border-[#1e1e2e]">
-          {(['30D', '90D', '1Y'] as const).map((range) => (
+          {(["30D", "90D", "1Y"] as const).map((range) => (
             <button
               key={range}
               onClick={() => setTimeRange(range)}
               className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
                 timeRange === range
-                  ? 'bg-indigo-500 text-white shadow-md shadow-indigo-500/20'
-                  : 'text-slate-400 hover:text-white'
+                  ? "bg-indigo-500 text-white shadow-md shadow-indigo-500/20"
+                  : "text-slate-400 hover:text-white"
               }`}
             >
-              {range === '30D' ? 'Last 30 Days' : range === '90D' ? 'Last 3 Months' : 'Last 1 Year'}
+              {range === "30D"
+                ? "Last 30 Days"
+                : range === "90D"
+                  ? "Last 3 Months"
+                  : "Last 1 Year"}
             </button>
           ))}
         </div>
@@ -142,7 +146,9 @@ export default function AnalyticsPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="bg-[#12121a] border-[#1e1e2e]">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-semibold text-slate-400 uppercase">Avg. Transaction</span>
+            <span className="text-xs font-semibold text-slate-400 uppercase">
+              Avg. Transaction
+            </span>
             <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
               <Zap className="w-4 h-4" />
             </div>
@@ -155,7 +161,9 @@ export default function AnalyticsPage() {
 
         <Card className="bg-[#12121a] border-[#1e1e2e]">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-semibold text-slate-400 uppercase">Biggest Outflow</span>
+            <span className="text-xs font-semibold text-slate-400 uppercase">
+              Biggest Outflow
+            </span>
             <div className="p-2 rounded-xl bg-rose-500/10 text-rose-400 border border-rose-500/20">
               <TrendingDown className="w-4 h-4" />
             </div>
@@ -168,7 +176,9 @@ export default function AnalyticsPage() {
 
         <Card className="bg-[#12121a] border-[#1e1e2e]">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-semibold text-slate-400 uppercase">Busiest Day</span>
+            <span className="text-xs font-semibold text-slate-400 uppercase">
+              Busiest Day
+            </span>
             <div className="p-2 rounded-xl bg-purple-500/10 text-purple-400 border border-purple-500/20">
               <Calendar className="w-4 h-4" />
             </div>
@@ -181,7 +191,9 @@ export default function AnalyticsPage() {
 
         <Card className="bg-[#12121a] border-[#1e1e2e]">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-semibold text-slate-400 uppercase">Net Balance Ratio</span>
+            <span className="text-xs font-semibold text-slate-400 uppercase">
+              Net Balance Ratio
+            </span>
             <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
               <Award className="w-4 h-4" />
             </div>
@@ -200,9 +212,12 @@ export default function AnalyticsPage() {
           <Card className="bg-[#12121a] border-[#1e1e2e] p-6 h-full">
             <div className="flex items-center justify-between mb-6">
               <div>
-                <h3 className="text-base font-bold text-white">Cash Flow Trend</h3>
+                <h3 className="text-base font-bold text-white">
+                  Cash Flow Trend
+                </h3>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Monthly comparison between earnings received &amp; expenses spent
+                  Monthly comparison between earnings received &amp; expenses
+                  spent
                 </p>
               </div>
 
@@ -222,39 +237,57 @@ export default function AnalyticsPage() {
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={trendData}>
                   <defs>
-                    <linearGradient id="incomeGradient" x1="0" y1="0" x2="0" y2="1">
+                    <linearGradient
+                      id="incomeGradient"
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="1"
+                    >
                       <stop offset="5%" stopColor="#6366f1" stopOpacity={0.4} />
                       <stop offset="95%" stopColor="#6366f1" stopOpacity={0} />
                     </linearGradient>
-                    <linearGradient id="spendGradient" x1="0" y1="0" x2="0" y2="1">
+                    <linearGradient
+                      id="spendGradient"
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="1"
+                    >
                       <stop offset="5%" stopColor="#f43f5e" stopOpacity={0.4} />
                       <stop offset="95%" stopColor="#f43f5e" stopOpacity={0} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e1e2e" vertical={false} />
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke="#1e1e2e"
+                    vertical={false}
+                  />
                   <XAxis
                     dataKey="month"
                     stroke="#6b7280"
                     fontSize={12}
                     tickLine={false}
-                    axisLine={{ stroke: '#1e1e2e' }}
+                    axisLine={{ stroke: "#1e1e2e" }}
                   />
                   <YAxis
                     stroke="#6b7280"
                     fontSize={12}
                     tickLine={false}
                     axisLine={false}
-                    tickFormatter={(val) => (val >= 1000 ? `₹${Math.round(val / 1000)}k` : `₹${val}`)}
+                    tickFormatter={(val) =>
+                      val >= 1000 ? `₹${Math.round(val / 1000)}k` : `₹${val}`
+                    }
                   />
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: '#12121a',
-                      borderColor: '#2d2d44',
-                      borderRadius: '0.75rem',
-                      color: '#fff',
-                      fontSize: '0.75rem',
+                      backgroundColor: "#12121a",
+                      borderColor: "#2d2d44",
+                      borderRadius: "0.75rem",
+                      color: "#fff",
+                      fontSize: "0.75rem",
                     }}
-                    formatter={(val: number) => [`₹${val}`, 'Amount']}
+                    formatter={(val: number) => [`₹${val}`, "Amount"]}
                   />
                   <Area
                     type="monotone"
@@ -284,8 +317,12 @@ export default function AnalyticsPage() {
             <div>
               <div className="flex items-center justify-between mb-4">
                 <div>
-                  <h3 className="text-base font-bold text-white">Spending by Category</h3>
-                  <p className="text-xs text-slate-400 mt-0.5">Top expenditure breakdown</p>
+                  <h3 className="text-base font-bold text-white">
+                    Spending by Category
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Top expenditure breakdown
+                  </p>
                 </div>
                 <PieIcon className="w-4 h-4 text-slate-400" />
               </div>
@@ -308,13 +345,12 @@ export default function AnalyticsPage() {
                     </Pie>
                     <Tooltip
                       contentStyle={{
-                        backgroundColor: '#12121a',
-                        borderColor: '#2d2d44',
-                        borderRadius: '0.75rem',
-                        color: '#fff',
-                        fontSize: '0.75rem',
+                        backgroundColor: "red",
+                        borderColor: "#2d2d44",
+                        borderRadius: "0.75rem",
+                        fontSize: "0.75rem",
                       }}
-                      formatter={(val: number) => [`₹${val}`, 'Amount']}
+                      formatter={(val: number) => [`₹${val}`, "Amount"]}
                     />
                   </PieChart>
                 </ResponsiveContainer>
@@ -323,15 +359,22 @@ export default function AnalyticsPage() {
               {/* Legend List */}
               <div className="space-y-2 mt-4">
                 {categoryData.map((cat) => (
-                  <div key={cat.name} className="flex items-center justify-between text-xs">
+                  <div
+                    key={cat.name}
+                    className="flex items-center justify-between text-xs"
+                  >
                     <div className="flex items-center gap-2">
                       <span
                         className="w-2.5 h-2.5 rounded-full shrink-0"
                         style={{ backgroundColor: cat.color }}
                       />
-                      <span className="text-slate-300 truncate">{cat.name}</span>
+                      <span className="text-slate-300 truncate">
+                        {cat.name}
+                      </span>
                     </div>
-                    <span className="font-semibold text-white">{formatCurrency(cat.value)}</span>
+                    <span className="font-semibold text-white">
+                      {formatCurrency(cat.value)}
+                    </span>
                   </div>
                 ))}
               </div>
