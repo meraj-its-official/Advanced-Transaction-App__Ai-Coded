@@ -230,7 +230,6 @@ Wallet-Web-App/
 ```
 
 <img src="Docs\Architecture.gif" alt="Architecture Demo" width="1200" />
----
 
 ## 🚀 Getting Started
 
