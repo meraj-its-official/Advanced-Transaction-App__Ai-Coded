@@ -31,7 +31,7 @@
 ### Key Value Propositions
 
 - 🔐 **Bank-grade security** — Arcjet multi-tier rate limiting + shield + bot detection + payment PINs
-- 🔑 **Flexible authentication** — Email/Password, Google OAuth, GitHub OAuth via Better Auth
+- 🔑 **Flexible authentication** — Email/Password and Google OAuth via Better Auth
 - 💳 **Real-time wallet operations** — Add funds, withdraw, send P2P with live balance updates
 - 📊 **Actionable analytics** — Month-over-month stats, settlement rates, spending category breakdown
 - 📧 **Real OTP delivery** — Password reset via email (Nodemailer/Gmail) + SMS (Twilio / Fast2SMS)
@@ -44,7 +44,7 @@
 ### 🔑 Authentication & Identity
 
 - **Email/Password** sign-up and sign-in with bcrypt hashing
-- **Google OAuth** and **GitHub OAuth** social login via Better Auth
+- **Google OAuth** social login via Better Auth
 - **JWT tokens** (access + refresh) with HttpOnly cookie handling
 - **Better Auth sessions** — dual-mode guard checks BA session before falling back to JWT
 - **Forgot Password** flow with real OTP delivery:
@@ -129,7 +129,7 @@
 | **State Management**   | Zustand, React Hook Form, Zod                                     |
 | **Charts & Animation** | Recharts, Framer Motion                                           |
 | **Backend**            | NestJS 10, TypeScript 5, Passport.js (JWT strategy)               |
-| **Authentication**     | Better Auth 1.16 (Prisma adapter, Google, GitHub, Email/Password) |
+| **Authentication**     | Better Auth 1.16 (Prisma adapter, Google OAuth, Email/Password) |
 | **Security**           | Arcjet (`@arcjet/node`, `@arcjet/nest`, `@arcjet/next`)           |
 | **ORM**                | Prisma 5.22                                                       |
 | **Database**           | PostgreSQL 16 (Docker)                                            |
@@ -355,14 +355,10 @@ BETTER_AUTH_URL="http://localhost:5000"
 | ---------------------- | -------------------------- | --------------------- |
 | `GOOGLE_CLIENT_ID`     | Google OAuth client ID     | ✅ (for Google login) |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth client secret | ✅ (for Google login) |
-| `GITHUB_CLIENT_ID`     | GitHub OAuth client ID     | ✅ (for GitHub login) |
-| `GITHUB_CLIENT_SECRET` | GitHub OAuth client secret | ✅ (for GitHub login) |
 
 ```env
 GOOGLE_CLIENT_ID="fake_google_client_id_123456789.apps.googleusercontent.com"
 GOOGLE_CLIENT_SECRET="GOCSPX-fake_google_client_secret_abcdef123"
-GITHUB_CLIENT_ID="fake_github_client_id_0123456789abcdef"
-GITHUB_CLIENT_SECRET="fake_github_client_secret_0123456789abcdef0123456789"
 ```
 
 ### Email (Choose One)
@@ -452,9 +448,7 @@ Mounted at `/api/auth/*` and secured by Arcjet Express Middleware:
 | `POST` | `/api/auth/sign-up/email`   | ❌ None       | `SIGNUP`    | • Disposable email blocked (`validateEmail`)<br>• Zero bot tolerance<br>• Sliding window: 5 signups / 10 min | Register new user via Better Auth with email & password   |
 | `POST` | `/api/auth/sign-in/email`   | ❌ None       | `AUTH`      | • Credential-stuffing shield<br>• Bot blocked<br>• Sliding window: 10 attempts / 1 min                       | Sign in with email & password (with auto-credential sync) |
 | `GET`  | `/api/auth/sign-in/google`  | ❌ None       | `AUTH`      | • Bot blocked + Shield                                                                                       | Initiate Google OAuth 2.0 authentication redirect         |
-| `GET`  | `/api/auth/sign-in/github`  | ❌ None       | `AUTH`      | • Bot blocked + Shield                                                                                       | Initiate GitHub OAuth authentication redirect             |
 | `GET`  | `/api/auth/callback/google` | ❌ None       | `AUTH`      | • Bot blocked + Shield                                                                                       | Google OAuth callback handler                             |
-| `GET`  | `/api/auth/callback/github` | ❌ None       | `AUTH`      | • Bot blocked + Shield                                                                                       | GitHub OAuth callback handler                             |
 | `GET`  | `/api/auth/session`         | ❌ Cookie     | `AUTH`      | • Bot blocked + Shield                                                                                       | Retrieve active Better Auth session & authenticated user  |
 | `POST` | `/api/auth/sign-out`        | ✅ Session    | `AUTH`      | • Bot blocked + Shield                                                                                       | Invalidate Better Auth session and clear session cookie   |
 
@@ -594,16 +588,6 @@ All fund-movement operations require a **4–6 digit payment PIN** in addition t
    http://localhost:5000/api/auth/callback/google
    ```
 5. Copy **Client ID** and **Client Secret** → `.env`
-
-### GitHub OAuth
-
-1. Go to [GitHub Developer Settings](https://github.com/settings/developers)
-2. **OAuth Apps** → **New OAuth App**
-3. Set **Authorization callback URL**:
-   ```
-   http://localhost:5000/api/auth/callback/github
-   ```
-4. Copy **Client ID** and generate **Client Secret** → `.env`
 
 ---
 

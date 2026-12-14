@@ -389,7 +389,7 @@ export class AuthService {
     // 1. Invalidate and purge all user sessions (JWT & Better Auth)
     await this.prisma.session.deleteMany({ where: { userId } });
 
-    // 2. Clear all linked OAuth & Credential accounts (Google, GitHub, password)
+    // 2. Clear all linked OAuth & Credential accounts (Google, password)
     await this.prisma.account.deleteMany({ where: { userId } });
 
     // 3. Clear reset tokens

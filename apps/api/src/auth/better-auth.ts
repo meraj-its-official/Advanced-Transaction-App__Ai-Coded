@@ -30,22 +30,6 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
   };
 }
 
-if (process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET) {
-  socialProviders.github = {
-    clientId: process.env.GITHUB_CLIENT_ID,
-    clientSecret: process.env.GITHUB_CLIENT_SECRET,
-  };
-} else {
-  socialProviders.github = {
-    clientId: process.env.GITHUB_CLIENT_ID || "placeholder-github-id",
-    clientSecret:
-      process.env.GITHUB_CLIENT_SECRET || "placeholder-github-secret",
-    enabled: !!(
-      process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET
-    ),
-  };
-}
-
 export const auth = betterAuth({
   database: prismaAdapter(prisma, { provider: "postgresql" }),
   secret:

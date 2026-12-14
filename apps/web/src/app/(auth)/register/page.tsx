@@ -12,7 +12,7 @@ import { authApi } from "@/lib/api";
 import { authClient } from "@/lib/better-auth-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { GoogleIcon, GithubIcon } from "@/components/ui/social-icons";
+import { GoogleIcon } from "@/components/ui/social-icons";
 
 const registerSchema = z.object({
   name: z.string().min(2, "Name must be at least 2 characters"),
@@ -45,11 +45,9 @@ export default function RegisterPage() {
   const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [socialLoading, setSocialLoading] = useState<
-    "google" | "github" | null
-  >(null);
+  const [socialLoading, setSocialLoading] = useState<"google" | null>(null);
 
-  const handleSocialSignUp = async (provider: "google" | "github") => {
+  const handleSocialSignUp = async (provider: "google") => {
     try {
       setSocialLoading(provider);
       await authClient.signIn.social({
@@ -143,33 +141,19 @@ export default function RegisterPage() {
       </div>
 
       {/* Social Registration */}
-      <div className="grid grid-cols-2 gap-3 mb-6">
+      <div className="mb-6">
         <button
           type="button"
           onClick={() => handleSocialSignUp("google")}
           disabled={loading || !!socialLoading}
-          className="flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-xl border border-[#2d2d44] bg-[#161622] hover:bg-[#1e1e30] text-slate-200 text-sm font-medium transition-all hover:border-slate-500 disabled:opacity-50 cursor-pointer shadow-sm active:scale-[0.98]"
+          className="w-full flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-xl border border-[#2d2d44] bg-[#161622] hover:bg-[#1e1e30] text-slate-200 text-sm font-medium transition-all hover:border-slate-500 disabled:opacity-50 cursor-pointer shadow-sm active:scale-[0.98]"
         >
           {socialLoading === "google" ? (
             <div className="w-5 h-5 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
           ) : (
             <GoogleIcon className="w-5 h-5" />
           )}
-          <span>Google</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => handleSocialSignUp("github")}
-          disabled={loading || !!socialLoading}
-          className="flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-xl border border-[#2d2d44] bg-[#161622] hover:bg-[#1e1e30] text-slate-200 text-sm font-medium transition-all hover:border-slate-500 disabled:opacity-50 cursor-pointer shadow-sm active:scale-[0.98]"
-        >
-          {socialLoading === "github" ? (
-            <div className="w-5 h-5 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
-          ) : (
-            <GithubIcon className="w-5 h-5 text-white" />
-          )}
-          <span>GitHub</span>
+          <span>Continue with Google</span>
         </button>
       </div>
 
