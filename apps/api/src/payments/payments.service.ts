@@ -18,26 +18,28 @@ export class PaymentsService {
   ) {}
 
   async sendMoney(userId: string, dto: SendMoneyDto) {
-    // 1. Get sender with wallet
-    const sender = await this.prisma.user.findUnique({
-      where: { id: userId },
-      include: { wallet: true },
-    });
+    // 1. Fetch sender & recipient concurrently (reduces pre-transfer RTT from 2 to 1)
+    const cleanRecipientPhone = dto.recipientPhone.replace(/^\+91/, '').replace(/\D/g, '');
+    const [sender, recipient] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id: userId },
+        include: { wallet: true },
+      }),
+      this.prisma.user.findFirst({
+        where: {
+          OR: [
+            { phone: dto.recipientPhone },
+            { phone: cleanRecipientPhone },
+            { phone: `+91${cleanRecipientPhone}` },
+          ],
+        },
+        include: { wallet: true },
+      }),
+    ]);
+
     if (!sender || !sender.wallet) throw new NotFoundException('Sender wallet not found');
     if (sender.wallet.isLocked) throw new BadRequestException('Sender wallet is locked');
 
-    // 2. Find recipient by phone
-    const cleanRecipientPhone = dto.recipientPhone.replace(/^\+91/, '').replace(/\D/g, '');
-    const recipient = await this.prisma.user.findFirst({
-      where: {
-        OR: [
-          { phone: dto.recipientPhone },
-          { phone: cleanRecipientPhone },
-          { phone: `+91${cleanRecipientPhone}` },
-        ],
-      },
-      include: { wallet: true },
-    });
     if (!recipient || !recipient.wallet) {
       throw new NotFoundException('Recipient not found or does not have an active wallet');
     }
@@ -176,6 +178,27 @@ export class PaymentsService {
     }));
   }
 
+  private mapTransactionItem(t: any, walletId: string) {
+    const isCredit = t.toWalletId === walletId;
+    const meta = t.metadata as Record<string, any> | null;
+    return {
+      id: t.id,
+      type: t.type,
+      status: t.status,
+      amount: Number(t.amount),
+      currency: t.currency,
+      description: t.description,
+      referenceId: t.referenceId,
+      metadata: t.metadata,
+      createdAt: t.createdAt,
+      isCredit,
+      recipientName: t.toWallet?.user?.name || meta?.recipientName,
+      recipientPhone: t.toWallet?.user?.phone || meta?.recipientPhone,
+      senderName: t.fromWallet?.user?.name || meta?.senderName,
+      senderPhone: t.fromWallet?.user?.phone || meta?.senderPhone,
+    };
+  }
+
   async getHistory(userId: string, dto: GetHistoryDto) {
     const page = Number(dto.page ?? 1);
     const limit = Math.min(Number(dto.limit ?? 20), 100);
@@ -226,29 +249,7 @@ export class PaymentsService {
       this.prisma.transaction.count({ where }),
     ]);
 
-    const items = transactions.map((t: any) => {
-      const isCredit = t.toWalletId === wallet.id;
-      const recipientName = t.toWallet?.user?.name || (t.metadata as any)?.recipientName;
-      const recipientPhone = t.toWallet?.user?.phone || (t.metadata as any)?.recipientPhone;
-      const senderName = t.fromWallet?.user?.name || (t.metadata as any)?.senderName;
-      const senderPhone = t.fromWallet?.user?.phone || (t.metadata as any)?.senderPhone;
-      return {
-        id: t.id,
-        type: t.type,
-        status: t.status,
-        amount: Number(t.amount),
-        currency: t.currency,
-        description: t.description,
-        referenceId: t.referenceId,
-        metadata: t.metadata,
-        createdAt: t.createdAt,
-        isCredit,
-        recipientName,
-        recipientPhone,
-        senderName,
-        senderPhone,
-      };
-    });
+    const items = transactions.map((t: any) => this.mapTransactionItem(t, wallet.id));
 
     return {
       items,

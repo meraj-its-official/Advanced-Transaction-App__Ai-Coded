@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
 import {
   Send,
@@ -43,6 +43,7 @@ export default function SendMoneyPage() {
   const [dbRecipients, setDbRecipients] = useState<Recipient[]>([]);
   const [isLoadingRecipients, setIsLoadingRecipients] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Selected recipient & form state
   const [recipient, setRecipient] = useState<Recipient | null>(null);
@@ -86,14 +87,32 @@ export default function SendMoneyPage() {
 
   useEffect(() => {
     fetchRecipients();
+    return () => {
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    };
   }, [fetchRecipients]);
 
-  // Handle dynamic recipient search
+  // Debounced server search (250ms): avoids O(K) network calls per keystroke while
+  // client-side memoized filter gives instantaneous O(N) UI feedback.
   const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
     setSearchQuery(val);
-    fetchRecipients(val);
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    searchDebounceRef.current = setTimeout(() => {
+      fetchRecipients(val);
+    }, 250);
   };
+
+  const filteredRecipients = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return dbRecipients;
+    return dbRecipients.filter(
+      (u) =>
+        u.name.toLowerCase().includes(q) ||
+        u.phone.includes(q) ||
+        (u.email && u.email.toLowerCase().includes(q)),
+    );
+  }, [dbRecipients, searchQuery]);
 
   // Handle selecting a dynamic recipient from the database list
   const handleSelectRecipient = (user: Recipient) => {
@@ -333,7 +352,7 @@ export default function SendMoneyPage() {
               <div className="py-6 text-center text-slate-400 text-xs">
                 Loading users from database...
               </div>
-            ) : dbRecipients.length === 0 ? (
+            ) : filteredRecipients.length === 0 ? (
               <div className="py-6 text-center text-slate-400 text-xs flex flex-col items-center gap-1">
                 <AlertCircle className="w-5 h-5 text-slate-500" />
                 <span>
@@ -346,7 +365,7 @@ export default function SendMoneyPage() {
               </div>
             ) : (
               <div className="py-6 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                {dbRecipients.map((u) => {
+                {filteredRecipients.map((u) => {
                   const isSelected =
                     recipient?.id === u.id || recipient?.phone === u.phone;
                   return (

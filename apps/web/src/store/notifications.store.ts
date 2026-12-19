@@ -27,25 +27,41 @@ export const useNotificationsStore = create<NotificationsState>((set) => ({
   unreadCount: 0,
   isLoading: false,
 
-  setNotifications: (notifications) =>
-    set({
-      notifications,
-      unreadCount: notifications.filter((n) => !n.isRead).length,
-    }),
+  setNotifications: (notifications) => {
+    let unread = 0;
+    for (const n of notifications) {
+      if (!n.isRead) unread++;
+    }
+    set({ notifications, unreadCount: unread });
+  },
 
   addNotification: (notification) =>
-    set((state) => ({
-      notifications: [notification, ...state.notifications],
-      unreadCount: notification.isRead ? state.unreadCount : state.unreadCount + 1,
-    })),
+    set((state) => {
+      // Prevent duplicate IDs in O(N) scan
+      if (state.notifications.some((n) => n.id === notification.id)) {
+        return state;
+      }
+      return {
+        notifications: [notification, ...state.notifications],
+        unreadCount: notification.isRead ? state.unreadCount : state.unreadCount + 1,
+      };
+    }),
 
   markAsRead: (id) =>
-    set((state) => ({
-      notifications: state.notifications.map((n) =>
-        n.id === id ? { ...n, isRead: true } : n
-      ),
-      unreadCount: Math.max(0, state.unreadCount - 1),
-    })),
+    set((state) => {
+      let decremented = 0;
+      const updated = state.notifications.map((n) => {
+        if (n.id === id && !n.isRead) {
+          decremented = 1;
+          return { ...n, isRead: true };
+        }
+        return n;
+      });
+      return {
+        notifications: updated,
+        unreadCount: Math.max(0, state.unreadCount - decremented),
+      };
+    }),
 
   markAllAsRead: () =>
     set((state) => ({

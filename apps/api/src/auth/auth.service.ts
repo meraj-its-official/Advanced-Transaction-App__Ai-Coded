@@ -8,6 +8,7 @@ import {
 import { JwtService } from "@nestjs/jwt";
 import { ConfigService } from "@nestjs/config";
 import * as bcrypt from "bcryptjs";
+import { randomInt } from "crypto";
 import { v4 as uuidv4 } from "uuid";
 import { PrismaService } from "../prisma.service";
 import { OtpDeliveryService } from "./otp-delivery.service";
@@ -236,25 +237,24 @@ export class AuthService {
       );
     }
 
-    // Invalidate any existing unused tokens for this user
-    await this.prisma.passwordResetToken.updateMany({
-      where: { userId: user.id, used: false },
-      data: { used: true },
-    });
-
-    // Generate a cryptographically random 6-digit OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    // Generate cryptographically secure 6-digit OTP and atomically swap tokens in 1 DB round-trip
+    const otp = randomInt(100000, 1000000).toString();
     const hashedOtp = await bcrypt.hash(otp, 10);
     const expiresAt = new Date(Date.now() + 3 * 60 * 1000); // 03 minutes
 
-    // Store hashed OTP in database
-    await this.prisma.passwordResetToken.create({
-      data: {
-        userId: user.id,
-        token: hashedOtp,
-        expiresAt,
-      },
-    });
+    await this.prisma.$transaction([
+      this.prisma.passwordResetToken.updateMany({
+        where: { userId: user.id, used: false },
+        data: { used: true },
+      }),
+      this.prisma.passwordResetToken.create({
+        data: {
+          userId: user.id,
+          token: hashedOtp,
+          expiresAt,
+        },
+      }),
+    ]);
 
     // Send real verification code to user's registered Email and Mobile Number simultaneously
     const delivery = await this.otpDelivery.sendPasswordResetOtp({
@@ -323,36 +323,27 @@ export class AuthService {
       throw new BadRequestException("Password must be at least 6 characters");
     }
 
-    // Find valid, unused, non-expired tokens for this user
-    const tokens = await this.prisma.passwordResetToken.findMany({
+    // O(1) lookup: since forgotPassword atomically invalidates prior tokens, only 1 active token exists
+    const latestToken = await this.prisma.passwordResetToken.findFirst({
       where: {
         userId: user.id,
         used: false,
         expiresAt: { gt: new Date() },
       },
       orderBy: { createdAt: "desc" },
-      take: 5,
     });
 
-    if (!tokens.length) {
+    if (!latestToken) {
       throw new BadRequestException(
         "No valid reset code found. Please request a new one.",
       );
     }
 
-    // Verify OTP against hashed tokens
-    let validToken: (typeof tokens)[0] | null = null;
-    for (const t of tokens) {
-      const matches = await bcrypt.compare(otp, t.token);
-      if (matches) {
-        validToken = t;
-        break;
-      }
-    }
-
-    if (!validToken) {
+    const matches = await bcrypt.compare(otp, latestToken.token);
+    if (!matches) {
       throw new UnauthorizedException("Invalid or expired verification code");
     }
+    const validToken = latestToken;
 
     const hashedPassword = await bcrypt.hash(newPassword, 12);
 
@@ -386,46 +377,39 @@ export class AuthService {
     });
     if (!user) throw new NotFoundException("User not found");
 
-    // 1. Invalidate and purge all user sessions (JWT & Better Auth)
-    await this.prisma.session.deleteMany({ where: { userId } });
+    // Execute full cleanup + soft-delete atomically in a single DB transaction (O(1) RTT vs 7 sequential awaits)
+    const cleanupOps: any[] = [
+      this.prisma.session.deleteMany({ where: { userId } }),
+      this.prisma.account.deleteMany({ where: { userId } }),
+      this.prisma.passwordResetToken.deleteMany({ where: { userId } }),
+      this.prisma.notification.deleteMany({ where: { userId } }),
+      this.prisma.bankAccount.deleteMany({ where: { userId } }),
+      this.prisma.user.update({
+        where: { id: userId },
+        data: {
+          isDeleted: true,
+          deletedAt: new Date(),
+          isActive: false,
+          passwordHash: null,
+          pin: null,
+          image: null,
+          name: "Deleted User",
+          email: `deleted_${userId.slice(-6)}_${Date.now()}@deleted.payflow.local`,
+          phone: null,
+        },
+      }),
+    ];
 
-    // 2. Clear all linked OAuth & Credential accounts (Google, password)
-    await this.prisma.account.deleteMany({ where: { userId } });
-
-    // 3. Clear reset tokens
-    await this.prisma.passwordResetToken.deleteMany({ where: { userId } });
-
-    // 4. Clear notifications
-    await this.prisma.notification.deleteMany({ where: { userId } });
-
-    // 5. Clear linked bank accounts
-    await this.prisma.bankAccount.deleteMany({ where: { userId } });
-
-    // 6. Lock wallet if present
     if (user.wallet) {
-      await this.prisma.wallet.update({
-        where: { id: user.wallet.id },
-        data: { isLocked: true },
-      });
+      cleanupOps.push(
+        this.prisma.wallet.update({
+          where: { id: user.wallet.id },
+          data: { isLocked: true },
+        }),
+      );
     }
 
-    // 7. Soft delete user record & scrub all private/sensitive data (Option B)
-    // Frees original email and phone so user can re-register if desired,
-    // while preserving audit trails and financial ledger relations.
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        isDeleted: true,
-        deletedAt: new Date(),
-        isActive: false,
-        passwordHash: null,
-        pin: null,
-        image: null,
-        name: "Deleted User",
-        email: `deleted_${userId.slice(-6)}_${Date.now()}@deleted.payflow.local`,
-        phone: null,
-      },
-    });
+    await this.prisma.$transaction(cleanupOps);
 
     return {
       success: true,

@@ -22,7 +22,7 @@ export class PrismaService
 
   /**
    * Automatically synchronizes users who have a passwordHash but no Better Auth
-   * credential account, so Better Auth can always locate and authenticate them.
+   * credential account using a single batched createMany (O(1) DB round-trip vs N+1).
    */
   private async syncBetterAuthAccounts() {
     try {
@@ -31,23 +31,27 @@ export class PrismaService
           passwordHash: { not: null },
           accounts: { none: { providerId: 'credential' } },
         },
+        select: { id: true, passwordHash: true },
       });
 
       if (usersWithoutAccount.length > 0) {
         this.logger.log(
           `Found ${usersWithoutAccount.length} user(s) needing Better Auth credential accounts. Synchronizing...`,
         );
-        for (const u of usersWithoutAccount) {
-          if (u.passwordHash) {
-            await this.account.create({
-              data: {
-                userId: u.id,
-                accountId: u.id,
-                providerId: 'credential',
-                password: u.passwordHash,
-              },
-            });
-          }
+        const accountsToCreate = usersWithoutAccount
+          .filter((u) => Boolean(u.passwordHash))
+          .map((u) => ({
+            userId: u.id,
+            accountId: u.id,
+            providerId: 'credential',
+            password: u.passwordHash!,
+          }));
+
+        if (accountsToCreate.length > 0) {
+          await this.account.createMany({
+            data: accountsToCreate,
+            skipDuplicates: true,
+          });
         }
         this.logger.log('Better Auth credential accounts synchronized successfully.');
       }

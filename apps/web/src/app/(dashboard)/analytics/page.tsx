@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   TrendingUp,
   TrendingDown,
@@ -42,69 +42,124 @@ interface CategoryItem {
   color: string;
 }
 
+interface AnalyticsMetrics {
+  avgTransaction: number;
+  biggestTransaction: number;
+  busiestDay: string;
+  savingsRate: string;
+  totalOutflow: number;
+  totalInflow: number;
+}
+
+const DEFAULT_TREND_DATA: MonthlyTrendItem[] = [
+  { month: "Jan", spend: 0, income: 0 },
+  { month: "Feb", spend: 0, income: 0 },
+  { month: "Mar", spend: 0, income: 0 },
+  { month: "Apr", spend: 0, income: 0 },
+  { month: "May", spend: 0, income: 0 },
+  { month: "Jun", spend: 0, income: 0 },
+];
+
+const DEFAULT_CATEGORY_DATA: CategoryItem[] = [
+  { name: "Transfers", value: 0, color: "#6366f1" },
+  { name: "Withdrawals", value: 0, color: "#8b5cf6" },
+  { name: "Utilities", value: 0, color: "#ec4899" },
+];
+
+const DEFAULT_METRICS: AnalyticsMetrics = {
+  avgTransaction: 0,
+  biggestTransaction: 0,
+  busiestDay: "No activity",
+  savingsRate: "0%",
+  totalOutflow: 0,
+  totalInflow: 0,
+};
+
 export default function AnalyticsPage() {
   const [timeRange, setTimeRange] = useState<"30D" | "90D" | "1Y">("30D");
   const [loading, setLoading] = useState(false);
 
-  const [trendData, setTrendData] = useState<MonthlyTrendItem[]>([
-    { month: "Jan", spend: 0, income: 0 },
-    { month: "Feb", spend: 0, income: 0 },
-    { month: "Mar", spend: 0, income: 0 },
-    { month: "Apr", spend: 0, income: 0 },
-    { month: "May", spend: 0, income: 0 },
-    { month: "Jun", spend: 0, income: 0 },
-  ]);
+  const [trendData, setTrendData] = useState<MonthlyTrendItem[]>(DEFAULT_TREND_DATA);
+  const [categoryData, setCategoryData] = useState<CategoryItem[]>(DEFAULT_CATEGORY_DATA);
+  const [metrics, setMetrics] = useState<AnalyticsMetrics>(DEFAULT_METRICS);
 
-  const [categoryData, setCategoryData] = useState<CategoryItem[]>([
-    { name: "Transfers", value: 0, color: "#6366f1" },
-    { name: "Withdrawals", value: 0, color: "#8b5cf6" },
-    { name: "Utilities", value: 0, color: "#ec4899" },
-  ]);
-
-  const [metrics, setMetrics] = useState({
-    avgTransaction: 0,
-    biggestTransaction: 0,
-    busiestDay: "No activity",
-    savingsRate: "0%",
-    totalOutflow: 0,
-    totalInflow: 0,
-  });
+  // Hash-Map cache keyed by timeRange for O(1) instant retrieval on range toggles
+  const analyticsCacheRef = useRef<
+    Map<
+      string,
+      {
+        trendData: MonthlyTrendItem[];
+        categoryData: CategoryItem[];
+        metrics: AnalyticsMetrics;
+      }
+    >
+  >(new Map());
 
   useEffect(() => {
+    let cancelled = false;
+
+    const cached = analyticsCacheRef.current.get(timeRange);
+    if (cached) {
+      setTrendData(cached.trendData);
+      setCategoryData(cached.categoryData);
+      setMetrics(cached.metrics);
+      return;
+    }
+
     async function fetchAnalytics() {
       try {
         setLoading(true);
         const months = timeRange === "30D" ? 1 : timeRange === "90D" ? 3 : 12;
         const res = await analyticsApi.getSpendingTrend(months);
+        if (cancelled) return;
+
         const data = res.data?.data || res.data;
 
         if (data) {
-          if (data.monthlyTrend && Array.isArray(data.monthlyTrend)) {
-            setTrendData(data.monthlyTrend);
-          }
-          if (data.categoryBreakdown && Array.isArray(data.categoryBreakdown)) {
-            setCategoryData(data.categoryBreakdown);
-          } else if (data.categories && Array.isArray(data.categories)) {
-            setCategoryData(data.categories);
-          }
-          if (data.metrics) {
-            setMetrics({
-              avgTransaction: data.metrics.avgTransaction ?? 0,
-              biggestTransaction: data.metrics.biggestTransaction ?? 0,
-              busiestDay: data.metrics.busiestDay ?? "No activity",
-              savingsRate: data.metrics.savingsRate ?? "0%",
-              totalOutflow: data.metrics.totalOutflow ?? 0,
-              totalInflow: data.metrics.totalInflow ?? 0,
-            });
-          }
+          const nextTrend =
+            data.monthlyTrend && Array.isArray(data.monthlyTrend)
+              ? data.monthlyTrend
+              : DEFAULT_TREND_DATA;
+          const nextCategories =
+            data.categoryBreakdown && Array.isArray(data.categoryBreakdown)
+              ? data.categoryBreakdown
+              : data.categories && Array.isArray(data.categories)
+                ? data.categories
+                : DEFAULT_CATEGORY_DATA;
+          const nextMetrics: AnalyticsMetrics = data.metrics
+            ? {
+                avgTransaction: data.metrics.avgTransaction ?? 0,
+                biggestTransaction: data.metrics.biggestTransaction ?? 0,
+                busiestDay: data.metrics.busiestDay ?? "No activity",
+                savingsRate: data.metrics.savingsRate ?? "0%",
+                totalOutflow: data.metrics.totalOutflow ?? 0,
+                totalInflow: data.metrics.totalInflow ?? 0,
+              }
+            : DEFAULT_METRICS;
+
+          setTrendData(nextTrend);
+          setCategoryData(nextCategories);
+          setMetrics(nextMetrics);
+          analyticsCacheRef.current.set(timeRange, {
+            trendData: nextTrend,
+            categoryData: nextCategories,
+            metrics: nextMetrics,
+          });
         }
       } catch (err) {
-        console.error("Failed to load analytics data:", err);
+        if (!cancelled) {
+          console.error("Failed to load analytics data:", err);
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     }
     fetchAnalytics();
+    return () => {
+      cancelled = true;
+    };
   }, [timeRange]);
 
   return (

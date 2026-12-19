@@ -1,9 +1,84 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 
+const MS_PER_DAY = 86_400_000;
+const SHORT_DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+const FULL_DAY_NAMES = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+] as const;
+const MONTH_NAMES = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
+const CATEGORY_PALETTE = [
+  '#6366f1',
+  '#8b5cf6',
+  '#ec4899',
+  '#3b82f6',
+  '#10b981',
+  '#f59e0b',
+] as const;
+
 @Injectable()
 export class AnalyticsService {
   constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Computes percentage change in O(1) time and O(1) space.
+   */
+  private calculatePercentageChange(
+    current: number,
+    previous: number,
+  ): { label: string; isPositive: boolean } {
+    if (previous > 0) {
+      const diff = ((current - previous) / previous) * 100;
+      return {
+        label: `${diff >= 0 ? '+' : ''}${diff.toFixed(1)}%`,
+        isPositive: diff >= 0,
+      };
+    }
+    if (current > 0) {
+      return { label: '+100%', isPositive: true };
+    }
+    return { label: '+0%', isPositive: true };
+  }
+
+  private mapRecentTransaction(t: any, walletId: string) {
+    const isCredit = t.toWalletId === walletId;
+    const meta = t.metadata as Record<string, any> | null;
+    return {
+      id: t.id,
+      type: t.type,
+      status: t.status,
+      amount: Number(t.amount),
+      currency: t.currency,
+      description: t.description,
+      referenceId: t.referenceId,
+      metadata: t.metadata,
+      createdAt: t.createdAt,
+      isCredit,
+      recipientName: t.toWallet?.user?.name || meta?.recipientName,
+      recipientPhone: t.toWallet?.user?.phone || meta?.recipientPhone,
+      senderName: t.fromWallet?.user?.name || meta?.senderName,
+      senderPhone: t.fromWallet?.user?.phone || meta?.senderPhone,
+    };
+  }
 
   async getDashboard(userId: string) {
     const wallet = await this.prisma.wallet.findUnique({
@@ -11,180 +86,149 @@ export class AnalyticsService {
     });
     if (!wallet) throw new NotFoundException('Wallet not found');
 
-    // Aggregate sent amount
-    const sentAgg = await this.prisma.transaction.aggregate({
-      where: {
-        fromWalletId: wallet.id,
-        status: 'COMPLETED',
-      },
-      _sum: { amount: true },
-      _count: { id: true },
-    });
+    const now = new Date();
+    const sevenDaysAgo = new Date(now);
+    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
+    sevenDaysAgo.setHours(0, 0, 0, 0);
+    const sevenDaysAgoMs = sevenDaysAgo.getTime();
 
-    // Aggregate received amount
-    const receivedAgg = await this.prisma.transaction.aggregate({
-      where: {
-        toWalletId: wallet.id,
-        status: 'COMPLETED',
-      },
-      _sum: { amount: true },
-      _count: { id: true },
-    });
+    const startOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
 
-    // Recent 5 transactions
-    const rawRecent = await this.prisma.transaction.findMany({
-      where: {
-        OR: [{ fromWalletId: wallet.id }, { toWalletId: wallet.id }],
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 5,
-      include: {
-        fromWallet: { include: { user: { select: { name: true, phone: true } } } },
-        toWallet: { include: { user: { select: { name: true, phone: true } } } },
-      },
-    });
+    // Parallelize all 10 independent DB aggregations/queries into a single concurrent batch
+    // Reduces network round-trip latency from 5 sequential stages down to 1 batch.
+    const [
+      sentAgg,
+      receivedAgg,
+      rawRecent,
+      weekTransactions,
+      sentThisMonthAgg,
+      sentLastMonthAgg,
+      rcvdThisMonthAgg,
+      rcvdLastMonthAgg,
+      allTxnsCount,
+      completedTxnsCount,
+    ] = await Promise.all([
+      this.prisma.transaction.aggregate({
+        where: { fromWalletId: wallet.id, status: 'COMPLETED' },
+        _sum: { amount: true },
+        _count: { id: true },
+      }),
+      this.prisma.transaction.aggregate({
+        where: { toWalletId: wallet.id, status: 'COMPLETED' },
+        _sum: { amount: true },
+        _count: { id: true },
+      }),
+      this.prisma.transaction.findMany({
+        where: { OR: [{ fromWalletId: wallet.id }, { toWalletId: wallet.id }] },
+        orderBy: { createdAt: 'desc' },
+        take: 5,
+        include: {
+          fromWallet: { include: { user: { select: { name: true, phone: true } } } },
+          toWallet: { include: { user: { select: { name: true, phone: true } } } },
+        },
+      }),
+      // Minimal column projection reduces heap & wire space O(W)
+      this.prisma.transaction.findMany({
+        where: {
+          OR: [{ fromWalletId: wallet.id }, { toWalletId: wallet.id }],
+          status: 'COMPLETED',
+          createdAt: { gte: sevenDaysAgo },
+        },
+        select: {
+          fromWalletId: true,
+          toWalletId: true,
+          amount: true,
+          createdAt: true,
+        },
+      }),
+      this.prisma.transaction.aggregate({
+        where: {
+          fromWalletId: wallet.id,
+          status: 'COMPLETED',
+          createdAt: { gte: startOfThisMonth },
+        },
+        _sum: { amount: true },
+      }),
+      this.prisma.transaction.aggregate({
+        where: {
+          fromWalletId: wallet.id,
+          status: 'COMPLETED',
+          createdAt: { gte: startOfLastMonth, lt: startOfThisMonth },
+        },
+        _sum: { amount: true },
+      }),
+      this.prisma.transaction.aggregate({
+        where: {
+          toWalletId: wallet.id,
+          status: 'COMPLETED',
+          createdAt: { gte: startOfThisMonth },
+        },
+        _sum: { amount: true },
+      }),
+      this.prisma.transaction.aggregate({
+        where: {
+          toWalletId: wallet.id,
+          status: 'COMPLETED',
+          createdAt: { gte: startOfLastMonth, lt: startOfThisMonth },
+        },
+        _sum: { amount: true },
+      }),
+      this.prisma.transaction.count({
+        where: { OR: [{ fromWalletId: wallet.id }, { toWalletId: wallet.id }] },
+      }),
+      this.prisma.transaction.count({
+        where: {
+          OR: [{ fromWalletId: wallet.id }, { toWalletId: wallet.id }],
+          status: 'COMPLETED',
+        },
+      }),
+    ]);
 
-    const recentTransactions = rawRecent.map((t: any) => {
-      const isCredit = t.toWalletId === wallet.id;
+    const recentTransactions = rawRecent.map((t: any) =>
+      this.mapRecentTransaction(t, wallet.id),
+    );
+
+    // Direct-mapped fixed-size 7-day bucket array:
+    // Time: O(W) single pass with O(1) arithmetic indexing (zero string/Date allocations)
+    // Space: O(1) fixed 7-element array
+    const weeklyTrend = Array.from({ length: 7 }, (_, idx) => {
+      const dayDate = new Date(sevenDaysAgoMs + idx * MS_PER_DAY);
       return {
-        id: t.id,
-        type: t.type,
-        status: t.status,
-        amount: Number(t.amount),
-        currency: t.currency,
-        description: t.description,
-        referenceId: t.referenceId,
-        metadata: t.metadata,
-        createdAt: t.createdAt,
-        isCredit,
-        recipientName: t.toWallet?.user?.name || (t.metadata as any)?.recipientName,
-        recipientPhone: t.toWallet?.user?.phone || (t.metadata as any)?.recipientPhone,
-        senderName: t.fromWallet?.user?.name || (t.metadata as any)?.senderName,
-        senderPhone: t.fromWallet?.user?.phone || (t.metadata as any)?.senderPhone,
+        name: SHORT_DAY_NAMES[dayDate.getDay()],
+        sent: 0,
+        received: 0,
       };
     });
 
-    // Weekly activity trend (last 7 days)
-    const sevenDaysAgo = new Date();
-    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
-    sevenDaysAgo.setHours(0, 0, 0, 0);
-
-    const weekTransactions = await this.prisma.transaction.findMany({
-      where: {
-        OR: [{ fromWalletId: wallet.id }, { toWalletId: wallet.id }],
-        status: 'COMPLETED',
-        createdAt: { gte: sevenDaysAgo },
-      },
-      orderBy: { createdAt: 'asc' },
-    });
-
-    const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const weekMap = new Map<string, { name: string; sent: number; received: number }>();
-
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const name = dayNames[d.getDay()];
-      weekMap.set(d.toDateString(), { name, sent: 0, received: 0 });
-    }
-
     for (const txn of weekTransactions) {
-      const dStr = new Date(txn.createdAt).toDateString();
-      if (weekMap.has(dStr)) {
-        const item = weekMap.get(dStr)!;
+      const dayIdx = Math.floor(
+        (txn.createdAt.getTime() - sevenDaysAgoMs) / MS_PER_DAY,
+      );
+      if (dayIdx >= 0 && dayIdx < 7) {
         const amt = Number(txn.amount);
         if (txn.fromWalletId === wallet.id) {
-          item.sent += amt;
+          weeklyTrend[dayIdx].sent += amt;
         }
         if (txn.toWalletId === wallet.id) {
-          item.received += amt;
+          weeklyTrend[dayIdx].received += amt;
         }
       }
     }
 
-    const weeklyTrend = Array.from(weekMap.values());
-
     const totalSent = Number(sentAgg._sum.amount ?? 0);
     const totalReceived = Number(receivedAgg._sum.amount ?? 0);
-    const transactionCount = (sentAgg._count.id ?? 0) + (receivedAgg._count.id ?? 0);
+    const transactionCount =
+      (sentAgg._count.id ?? 0) + (receivedAgg._count.id ?? 0);
 
-    // Calculate percentage change vs last month and settlement rate from database
-    const now = new Date();
-    const startOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-
-    const [sentThisMonthAgg, sentLastMonthAgg, rcvdThisMonthAgg, rcvdLastMonthAgg, allTxnsCount, completedTxnsCount] =
-      await Promise.all([
-        this.prisma.transaction.aggregate({
-          where: {
-            fromWalletId: wallet.id,
-            status: 'COMPLETED',
-            createdAt: { gte: startOfThisMonth },
-          },
-          _sum: { amount: true },
-        }),
-        this.prisma.transaction.aggregate({
-          where: {
-            fromWalletId: wallet.id,
-            status: 'COMPLETED',
-            createdAt: { gte: startOfLastMonth, lt: startOfThisMonth },
-          },
-          _sum: { amount: true },
-        }),
-        this.prisma.transaction.aggregate({
-          where: {
-            toWalletId: wallet.id,
-            status: 'COMPLETED',
-            createdAt: { gte: startOfThisMonth },
-          },
-          _sum: { amount: true },
-        }),
-        this.prisma.transaction.aggregate({
-          where: {
-            toWalletId: wallet.id,
-            status: 'COMPLETED',
-            createdAt: { gte: startOfLastMonth, lt: startOfThisMonth },
-          },
-          _sum: { amount: true },
-        }),
-        this.prisma.transaction.count({
-          where: {
-            OR: [{ fromWalletId: wallet.id }, { toWalletId: wallet.id }],
-          },
-        }),
-        this.prisma.transaction.count({
-          where: {
-            OR: [{ fromWalletId: wallet.id }, { toWalletId: wallet.id }],
-            status: 'COMPLETED',
-          },
-        }),
-      ]);
-
-    const sentThisMonth = Number(sentThisMonthAgg._sum.amount ?? 0);
-    const sentLastMonth = Number(sentLastMonthAgg._sum.amount ?? 0);
-    let sentPercentageChange = '+0%';
-    let sentIsPositive = true;
-    if (sentLastMonth > 0) {
-      const diff = ((sentThisMonth - sentLastMonth) / sentLastMonth) * 100;
-      sentPercentageChange = `${diff >= 0 ? '+' : ''}${diff.toFixed(1)}%`;
-      sentIsPositive = diff >= 0;
-    } else if (sentThisMonth > 0) {
-      sentPercentageChange = '+100%';
-      sentIsPositive = true;
-    }
-
-    const rcvdThisMonth = Number(rcvdThisMonthAgg._sum.amount ?? 0);
-    const rcvdLastMonth = Number(rcvdLastMonthAgg._sum.amount ?? 0);
-    let receivedPercentageChange = '+0%';
-    let receivedIsPositive = true;
-    if (rcvdLastMonth > 0) {
-      const diff = ((rcvdThisMonth - rcvdLastMonth) / rcvdLastMonth) * 100;
-      receivedPercentageChange = `${diff >= 0 ? '+' : ''}${diff.toFixed(1)}%`;
-      receivedIsPositive = diff >= 0;
-    } else if (rcvdThisMonth > 0) {
-      receivedPercentageChange = '+100%';
-      receivedIsPositive = true;
-    }
+    const sentChange = this.calculatePercentageChange(
+      Number(sentThisMonthAgg._sum.amount ?? 0),
+      Number(sentLastMonthAgg._sum.amount ?? 0),
+    );
+    const receivedChange = this.calculatePercentageChange(
+      Number(rcvdThisMonthAgg._sum.amount ?? 0),
+      Number(rcvdLastMonthAgg._sum.amount ?? 0),
+    );
 
     const settlementRate =
       allTxnsCount > 0
@@ -197,10 +241,10 @@ export class AnalyticsService {
       totalSent,
       totalReceived,
       transactionCount,
-      sentPercentageChange,
-      sentIsPositive,
-      receivedPercentageChange,
-      receivedIsPositive,
+      sentPercentageChange: sentChange.label,
+      sentIsPositive: sentChange.isPositive,
+      receivedPercentageChange: receivedChange.label,
+      receivedIsPositive: receivedChange.isPositive,
       settlementRate,
       weeklyTrend,
       monthlyTrend: weeklyTrend,
@@ -215,58 +259,81 @@ export class AnalyticsService {
     if (!wallet) throw new NotFoundException('Wallet not found');
 
     const months = Math.max(1, Math.min(Number(monthsCount || 6), 12));
+    // Set day to 1 before subtracting months to avoid end-of-month rollover bugs (e.g., Mar 31 -> Mar 3)
     const startDate = new Date();
-    startDate.setMonth(startDate.getMonth() - (months - 1));
     startDate.setDate(1);
+    startDate.setMonth(startDate.getMonth() - (months - 1));
     startDate.setHours(0, 0, 0, 0);
 
+    const startYear = startDate.getFullYear();
+    const startMonth = startDate.getMonth();
+
+    // Minimal field projection keeps memory & payload compact: O(N) minimal fields
     const transactions = await this.prisma.transaction.findMany({
       where: {
         OR: [{ fromWalletId: wallet.id }, { toWalletId: wallet.id }],
         status: 'COMPLETED',
         createdAt: { gte: startDate },
       },
-      orderBy: { createdAt: 'asc' },
+      select: {
+        fromWalletId: true,
+        toWalletId: true,
+        amount: true,
+        type: true,
+        createdAt: true,
+        metadata: true,
+      },
     });
 
-    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const monthlyMap = new Map<string, { month: string; spend: number; income: number; count: number }>();
+    // Direct-mapped fixed-size monthly bucket array: O(M) space where M <= 12, O(1) index access
+    const monthlyTrendData = Array.from({ length: months }, (_, idx) => {
+      const monthIndex = (startMonth + idx) % 12;
+      return {
+        month: MONTH_NAMES[monthIndex],
+        spend: 0,
+        income: 0,
+        count: 0,
+      };
+    });
 
-    for (let i = months - 1; i >= 0; i--) {
-      const d = new Date();
-      d.setMonth(d.getMonth() - i);
-      const key = `${monthNames[d.getMonth()]}`;
-      monthlyMap.set(key, { month: key, spend: 0, income: 0, count: 0 });
-    }
-
+    // Hash Map for dynamic categories: O(1) amortized insert/update
     const categoryMap = new Map<string, number>();
-    const dayOfWeekCount = new Map<string, number>();
-    const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    // Typed array for day-of-week frequencies: O(1) fixed space (28 bytes)
+    const dayCounts = new Int32Array(7);
 
     let totalOutflow = 0;
     let totalInflow = 0;
     let biggestTransaction = 0;
     let allTxnCount = 0;
     let allTxnTotalAmount = 0;
+    let busiestDayIdx = -1;
+    let maxDayCount = 0;
 
+    // Single O(N) pass over all transactions computing all metrics simultaneously
     for (const txn of transactions) {
       const amt = Number(txn.amount);
-      const date = new Date(txn.createdAt);
-      const monthKey = monthNames[date.getMonth()];
-      const dayName = dayNames[date.getDay()];
+      const date = txn.createdAt;
+      const monthIdx =
+        (date.getFullYear() - startYear) * 12 + (date.getMonth() - startMonth);
+      const dow = date.getDay();
 
       allTxnCount++;
       allTxnTotalAmount += amt;
-      dayOfWeekCount.set(dayName, (dayOfWeekCount.get(dayName) || 0) + 1);
 
-      if (monthlyMap.has(monthKey)) {
-        const item = monthlyMap.get(monthKey)!;
-        item.count += 1;
+      const updatedDayCount = ++dayCounts[dow];
+      if (updatedDayCount > maxDayCount) {
+        maxDayCount = updatedDayCount;
+        busiestDayIdx = dow;
+      }
+
+      if (monthIdx >= 0 && monthIdx < months) {
+        const bucket = monthlyTrendData[monthIdx];
+        bucket.count += 1;
         if (txn.fromWalletId === wallet.id) {
-          item.spend += amt;
+          bucket.spend += amt;
         }
         if (txn.toWalletId === wallet.id) {
-          item.income += amt;
+          bucket.income += amt;
         }
       }
 
@@ -276,7 +343,6 @@ export class AnalyticsService {
           biggestTransaction = amt;
         }
 
-        // Determine category
         const cat =
           (txn.metadata as any)?.category ||
           (txn.type === 'TRANSFER'
@@ -292,13 +358,14 @@ export class AnalyticsService {
       }
     }
 
-    // Default categories if no spend yet
-    const categoryPalette = ['#6366f1', '#8b5cf6', '#ec4899', '#3b82f6', '#10b981', '#f59e0b'];
-    let categoryData = Array.from(categoryMap.entries()).map(([name, value], idx) => ({
-      name,
-      value,
-      color: categoryPalette[idx % categoryPalette.length],
-    }));
+    // Sort categories descending by spend: O(C log C) where C is small category count
+    let categoryData = Array.from(categoryMap.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, value], idx) => ({
+        name,
+        value,
+        color: CATEGORY_PALETTE[idx % CATEGORY_PALETTE.length],
+      }));
 
     if (categoryData.length === 0) {
       categoryData = [
@@ -308,23 +375,17 @@ export class AnalyticsService {
       ];
     }
 
-    // Find busiest day
-    let busiestDayName = 'No activity';
-    let maxDayCount = 0;
-    for (const [day, count] of dayOfWeekCount.entries()) {
-      if (count > maxDayCount) {
-        maxDayCount = count;
-        busiestDayName = `${day} (${count} Txns)`;
-      }
-    }
+    const busiestDayName =
+      busiestDayIdx >= 0
+        ? `${FULL_DAY_NAMES[busiestDayIdx]} (${maxDayCount} Txns)`
+        : 'No activity';
 
-    const avgTransaction = allTxnCount > 0 ? Math.round(allTxnTotalAmount / allTxnCount) : 0;
+    const avgTransaction =
+      allTxnCount > 0 ? Math.round(allTxnTotalAmount / allTxnCount) : 0;
     const savingsRate =
       totalInflow > 0
         ? `${Math.max(0, Math.round(((totalInflow - totalOutflow) / totalInflow) * 100))}%`
         : '0%';
-
-    const monthlyTrendData = Array.from(monthlyMap.values());
 
     return {
       totalSpent: totalOutflow,

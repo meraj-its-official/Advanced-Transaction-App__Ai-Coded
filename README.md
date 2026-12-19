@@ -231,6 +231,24 @@ Wallet-Web-App/
 
 <img src="Docs\Architecture.gif" alt="Architecture Demo" width="1200" />
 
+---
+
+## ⚡ Algorithmic & Complexity Optimizations
+
+PayFlow applies Data Structures & Algorithms (DSA) across both backend and frontend to minimize latency, DB round-trips, and memory overhead:
+
+| Module | Technique / Data Structure | Time Complexity | Space Complexity |
+|---|---|---|---|
+| **Wallet Service** (`getBalance`) | **Two-Pointer Sorted Merge** + `Set<string>` deduplication over pre-sorted sent/received lists | `O(k)` (`k = 5`, replaces `O((k+m) log(k+m))` sort) | `O(k)` |
+| **Analytics Service** (`getDashboard`) | **Direct-Mapped Fixed 7-Day Array** (integer day-offset indexing) + parallel `Promise.all` batch | `O(W)` single pass (`1` RTT vs `5` sequential) | `O(1)` fixed 7 buckets + minimal column projection |
+| **Analytics Service** (`getSpending`) | **Direct-Mapped Month Array** + `Int32Array(7)` frequency table + `Map` categories in single pass | `O(N + C log C)` | `O(M + C)` (`Int32Array(7)` = 28 bytes) |
+| **Prisma Service** (`syncBetterAuthAccounts`) | **Batched `createMany`** replacing sequential N+1 loop | `O(1)` DB round-trip (vs `O(N)` RTT) | `O(N)` minimal `{ id, passwordHash }` projection |
+| **Auth Service** (OTP & Delete) | **Cryptographic `randomInt`**, single-active-token `O(1)` bcrypt check, atomic `$transaction` cleanup | `O(1)` token verification & `1` atomic RTT | `O(1)` |
+| **Fraud & Payments** | **Concurrent DB Rule Evaluation** (`Promise.all`) for sender/recipient & velocity/age checks | `2x` lower DB wait RTT | `O(1)` |
+| **Frontend Search & Analytics** | **Debouncing (`250–300ms`)**, `useMemo` filtering, sequence cancellation, and **`Map` range cache** | `O(1)` cached range toggles & search API calls | `O(R)` (`R <= 3` cached ranges) |
+
+---
+
 ## 🚀 Getting Started
 
 ### Prerequisites

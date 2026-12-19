@@ -29,13 +29,27 @@ export class WalletService {
     });
     if (!wallet) throw new NotFoundException('Wallet not found');
 
-    // Combine and sort recent transactions
-    const recentTransactions = [
-      ...wallet.sentTransactions,
-      ...wallet.rcvdTransactions,
-    ]
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-      .slice(0, 5);
+    // Two-pointer merge of two already descending-sorted lists (sent + received)
+    // Time: O(k) where k = 5 (avoids O((k+m) log(k+m)) full sort) | Space: O(k)
+    const sent = wallet.sentTransactions;
+    const rcvd = wallet.rcvdTransactions;
+    const recentTransactions: typeof sent = [];
+    const seenIds = new Set<string>();
+    const limit = 5;
+    let i = 0;
+    let j = 0;
+
+    while (recentTransactions.length < limit && (i < sent.length || j < rcvd.length)) {
+      const takeSent =
+        j >= rcvd.length ||
+        (i < sent.length &&
+          sent[i].createdAt.getTime() >= rcvd[j].createdAt.getTime());
+      const candidate = takeSent ? sent[i++] : rcvd[j++];
+      if (!seenIds.has(candidate.id)) {
+        seenIds.add(candidate.id);
+        recentTransactions.push(candidate);
+      }
+    }
 
     return {
       id: wallet.id,

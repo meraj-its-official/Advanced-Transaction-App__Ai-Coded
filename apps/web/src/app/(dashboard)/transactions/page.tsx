@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Search,
   Filter,
@@ -33,17 +33,31 @@ export default function TransactionsPage() {
   const [totalPages, setTotalPages] = useState(1);
   const [selectedType, setSelectedType] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedTransaction, setSelectedTransaction] = useState<TransactionItem | null>(null);
+  const requestSeqRef = useRef(0);
+
+  // Debounce search input (300ms): collapses O(K) keystroke API calls into O(1)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   const fetchTransactions = useCallback(async () => {
+    const requestSeq = ++requestSeqRef.current;
     try {
       setLoading(true);
       const res = await paymentsApi.getTransactions({
         page,
         limit: 10,
         type: selectedType === 'ALL' ? undefined : selectedType,
-        search: searchQuery.trim() || undefined,
+        search: debouncedSearch || undefined,
       });
+
+      // Ignore stale out-of-order responses
+      if (requestSeq !== requestSeqRef.current) return;
 
       const raw = res.data?.data || res.data;
       const items: TransactionItem[] =
@@ -53,13 +67,16 @@ export default function TransactionsPage() {
       setTransactions(items);
       setTotalPages(totalPagesCount);
     } catch (err) {
+      if (requestSeq !== requestSeqRef.current) return;
       console.error('Failed to load transactions:', err);
       setTransactions([]);
       setTotalPages(1);
     } finally {
-      setLoading(false);
+      if (requestSeq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
-  }, [page, selectedType, searchQuery]);
+  }, [page, selectedType, debouncedSearch]);
 
   useEffect(() => {
     fetchTransactions();
