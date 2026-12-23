@@ -22,6 +22,8 @@ import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { PinInput } from '@/components/ui/pin-input';
 import { TransactionCard, TransactionItem } from '@/components/features/transaction-card';
+import { LinkBankModal } from '@/components/features/link-bank-modal';
+import { BankLogo } from '@/components/features/bank-logo';
 import { useAuthStore } from '@/store/auth.store';
 import { walletApi, paymentsApi } from '@/lib/api';
 import { formatCurrency, maskAccountNumber } from '@/lib/utils';
@@ -31,8 +33,23 @@ interface BankAccount {
   bankName: string;
   accountNumber: string;
   ifscCode: string;
+  branchName?: string | null;
   holderName: string;
+  cifsNumber?: string | null;
+  ekycNumber?: string | null;
+  accountOrigin?: string | null;
+  ekycExpiresAt?: string | null;
   isPrimary?: boolean;
+}
+
+function formatCardBankAddress(address?: string | null): string {
+  if (!address) return '';
+  return address
+    .replace(/,\s*Banking Hub\b/gi, '')
+    .replace(/\bBanking Hub\s*,?\s*/gi, '')
+    .replace(/\s*,\s*,+/g, ',')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
 }
 
 export default function WalletPage() {
@@ -66,13 +83,6 @@ export default function WalletPage() {
   const [pinPassword, setPinPassword] = useState('');
   const [isSubmittingPin, setIsSubmittingPin] = useState(false);
   const [pinError, setPinError] = useState('');
-
-  // Add Bank Form State
-  const [bankName, setBankName] = useState('');
-  const [accountNumber, setAccountNumber] = useState('');
-  const [ifscCode, setIfscCode] = useState('');
-  const [holderName, setHolderName] = useState('');
-  const [isSubmittingBank, setIsSubmittingBank] = useState(false);
 
   const fetchWalletData = useCallback(async () => {
     try {
@@ -252,36 +262,6 @@ export default function WalletPage() {
     }
   };
 
-  const handleAddBank = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!bankName || !accountNumber || !ifscCode || !holderName) {
-      toast.error('Please fill in all bank details');
-      return;
-    }
-
-    try {
-      setIsSubmittingBank(true);
-      await walletApi.addBankAccount({
-        bankName,
-        accountNumber,
-        ifscCode: ifscCode.toUpperCase(),
-        accountHolderName: holderName,
-      });
-      toast.success('Bank account linked successfully!');
-      setIsAddBankOpen(false);
-      setBankName('');
-      setAccountNumber('');
-      setIfscCode('');
-      setHolderName('');
-      fetchWalletData();
-    } catch (err: unknown) {
-      const error = err as { response?: { data?: { message?: string } }; message?: string };
-      toast.error(error.response?.data?.message || 'Failed to link bank account');
-    } finally {
-      setIsSubmittingBank(false);
-    }
-  };
-
   const handleDeleteBank = async (id: string) => {
     try {
       await walletApi.deleteBankAccount(id);
@@ -393,9 +373,7 @@ export default function WalletPage() {
                 className="bg-[#12121a] border-[#1e1e2e] relative overflow-hidden group hover:border-indigo-500/40 transition-colors"
               >
                 <div className="flex items-start justify-between mb-4">
-                  <div className="p-2.5 rounded-xl bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-                    <Building2 className="w-5 h-5" />
-                  </div>
+                  <BankLogo bankName={account.bankName} size="md" />
                   <div className="flex items-center gap-1.5">
                     {account.isPrimary ? (
                       <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
@@ -421,9 +399,34 @@ export default function WalletPage() {
                   {maskAccountNumber(account.accountNumber)}
                 </p>
 
-                <div className="mt-4 pt-4 border-t border-[#1e1e2e] flex items-center justify-between text-xs text-slate-400">
-                  <span>IFSC: {account.ifscCode}</span>
-                  <span className="text-slate-300">{account.holderName}</span>
+                {(account.ekycNumber || account.cifsNumber) && (
+                  <div className="mt-2.5 flex flex-wrap gap-1.5 text-[10px] font-mono">
+                    {account.ekycNumber && (
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
+                        eKYC: {account.ekycNumber}
+                      </span>
+                    )}
+                    {account.cifsNumber && (
+                      <span className="px-2 py-0.5 rounded-md bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
+                        CIFS: {account.cifsNumber}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                <div className="mt-4 pt-4 border-t border-[#1e1e2e] space-y-1.5 text-xs text-slate-400">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono">IFSC: {account.ifscCode}</span>
+                    <span className="text-slate-300">{account.holderName}</span>
+                  </div>
+                  {account.branchName && formatCardBankAddress(account.branchName) && (
+                    <p className="text-[11px] text-slate-400/90 leading-snug">
+                      Bank Address:{' '}
+                      <span className="text-slate-300">
+                        {formatCardBankAddress(account.branchName)}
+                      </span>
+                    </p>
+                  )}
                 </div>
               </Card>
             ))}
@@ -701,54 +704,12 @@ export default function WalletPage() {
         </form>
       </Modal>
 
-      {/* Modal 3: Link Bank Account */}
-      <Modal
+      {/* Modal 3: Link Bank Account (All-India Banks + Mandatory eKYC / Re-eKYC + Open Account) */}
+      <LinkBankModal
         isOpen={isAddBankOpen}
         onClose={() => setIsAddBankOpen(false)}
-        title="Link New Bank Account"
-        description="Enter IFSC and Account number for instant IMPS verification"
-      >
-        <form onSubmit={handleAddBank} className="space-y-4 mt-2">
-          <Input
-            label="Bank Name"
-            placeholder="e.g. State Bank of India"
-            value={bankName}
-            onChange={(e) => setBankName(e.target.value)}
-            required
-          />
-          <Input
-            label="Account Holder Name"
-            placeholder="e.g. Rahul Sharma"
-            value={holderName}
-            onChange={(e) => setHolderName(e.target.value)}
-            required
-          />
-          <Input
-            label="Account Number"
-            type="password"
-            placeholder="Enter bank account number"
-            value={accountNumber}
-            onChange={(e) => setAccountNumber(e.target.value)}
-            required
-          />
-          <Input
-            label="IFSC Code"
-            placeholder="e.g. SBIN0001234"
-            value={ifscCode}
-            onChange={(e) => setIfscCode(e.target.value.toUpperCase())}
-            required
-          />
-
-          <Button
-            type="submit"
-            fullWidth
-            loading={isSubmittingBank}
-            className="mt-4"
-          >
-            Verify &amp; Link Account
-          </Button>
-        </form>
-      </Modal>
+        onSuccess={fetchWalletData}
+      />
 
       {/* Modal 4: Create / Reset 6-Digit Payment PIN */}
       <Modal

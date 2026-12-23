@@ -9,6 +9,42 @@ export interface OtpDeliveryResult {
   smsDetails?: string;
 }
 
+export type OtpPurpose = 'password-reset' | 'ekyc';
+
+interface OtpTemplateConfig {
+  title: string;
+  heading: string;
+  intro: string;
+  expiryMinutes: string;
+  subjectSuffix: string;
+  warning: string;
+  smsAction: string;
+  simSubjectLabel: string;
+}
+
+const OTP_TEMPLATES: Record<OtpPurpose, OtpTemplateConfig> = {
+  'password-reset': {
+    title: 'PayFlow Password Reset Code',
+    heading: 'Password Reset Request',
+    intro: 'We received a request to reset your password for your PayFlow digital wallet account. Use the 6-digit verification code below to authorize setting your new password:',
+    expiryMinutes: '03 mins',
+    subjectSuffix: 'is your PayFlow password reset verification code',
+    warning: 'If you did not initiate this password reset, please change your password immediately or contact our support team.',
+    smsAction: 'password reset verification code',
+    simSubjectLabel: 'Password Reset OTP',
+  },
+  ekyc: {
+    title: 'PayFlow eKYC Verification Code',
+    heading: 'Mandatory eKYC Verification',
+    intro: 'You are authorizing an Aadhaar & PAN eKYC verification / bank onboarding request on your PayFlow account. Enter this 6-digit OTP to complete eKYC verification:',
+    expiryMinutes: '05 mins',
+    subjectSuffix: 'is your PayFlow eKYC verification OTP',
+    warning: 'Never share your eKYC OTP, Aadhaar, or PAN details with anyone. If you did not request bank eKYC verification, secure your account immediately.',
+    smsAction: 'eKYC verification OTP',
+    simSubjectLabel: 'eKYC Verification OTP',
+  },
+};
+
 @Injectable()
 export class OtpDeliveryService {
   private readonly logger = new Logger(OtpDeliveryService.name);
@@ -62,11 +98,33 @@ export class OtpDeliveryService {
     phone?: string | null;
     otp: string;
   }): Promise<OtpDeliveryResult> {
-    const { name, email, phone, otp } = params;
+    return this.dispatchOtp({ ...params, purpose: 'password-reset' });
+  }
+
+  /**
+   * Send Mandatory eKYC Verification OTP to Email and Bank-Linked Mobile SMS simultaneously
+   */
+  async sendEkycOtp(params: {
+    name: string;
+    email: string;
+    phone?: string | null;
+    otp: string;
+  }): Promise<OtpDeliveryResult> {
+    return this.dispatchOtp({ ...params, purpose: 'ekyc' });
+  }
+
+  private async dispatchOtp(params: {
+    name: string;
+    email: string;
+    phone?: string | null;
+    otp: string;
+    purpose: OtpPurpose;
+  }): Promise<OtpDeliveryResult> {
+    const { name, email, phone, otp, purpose } = params;
 
     const [emailRes, smsRes] = await Promise.allSettled([
-      this.sendEmail(email, name, otp),
-      phone ? this.sendSms(phone, otp) : Promise.resolve({ success: false, message: 'No phone number linked' }),
+      this.sendEmail(email, name, otp, purpose),
+      phone ? this.sendSms(phone, otp, purpose) : Promise.resolve({ success: false, message: 'No phone number linked' }),
     ]);
 
     const emailSent = emailRes.status === 'fulfilled' && emailRes.value.success;
@@ -86,7 +144,8 @@ export class OtpDeliveryService {
   /**
    * Send Email with HTML Template
    */
-  async sendEmail(to: string, name: string, otp: string): Promise<{ success: boolean; message: string }> {
+  async sendEmail(to: string, name: string, otp: string, purpose: OtpPurpose = 'password-reset'): Promise<{ success: boolean; message: string }> {
+    const tpl = OTP_TEMPLATES[purpose];
     const fromAddress = this.config.get<string>('SMTP_FROM') || process.env.SMTP_FROM || '"PayFlow Security" <no-reply@payflow.com>';
 
     const htmlContent = `
@@ -95,7 +154,7 @@ export class OtpDeliveryService {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>PayFlow Password Reset Code</title>
+  <title>${tpl.title}</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0a0a0f; color: #f1f5f9; margin: 0; padding: 0; }
     .container { max-width: 540px; margin: 40px auto; background-color: #12121a; border: 1px solid #1e1e2e; border-radius: 16px; overflow: hidden; box-shadow: 0 10px 25px rgba(0,0,0,0.5); }
@@ -119,19 +178,19 @@ export class OtpDeliveryService {
       <p style="color: #e0e7ff; font-size: 13px; margin: 6px 0 0 0;">Secure Digital Wallet & Payments</p>
     </div>
     <div class="content">
-      <h2>Password Reset Request</h2>
+      <h2>${tpl.heading}</h2>
       <p>Hello <strong>${name}</strong>,</p>
-      <p>We received a request to reset your password for your PayFlow digital wallet account. Use the 6-digit verification code below to authorize setting your new password:</p>
+      <p>${tpl.intro}</p>
       
       <div class="otp-box">
-        <div class="otp-label">Verification Code (Expires in 03 mins)</div>
+        <div class="otp-label">Verification Code (Expires in ${tpl.expiryMinutes})</div>
         <div class="otp-code">${otp}</div>
       </div>
 
       <p>This verification code is strictly confidential. <strong>PayFlow representatives will never ask you for this code</strong>.</p>
       
       <div class="warning">
-        <strong>Security Warning:</strong> If you did not initiate this password reset, please change your password immediately or contact our support team.
+        <strong>Security Warning:</strong> ${tpl.warning}
       </div>
     </div>
     <div class="footer">
@@ -148,8 +207,8 @@ export class OtpDeliveryService {
         const info = await this.transporter.sendMail({
           from: fromAddress,
           to,
-          subject: `${otp} is your PayFlow password reset verification code`,
-          text: `Your PayFlow password reset verification code is: ${otp}. It expires in 03 minutes. If you did not request this, please secure your account immediately.`,
+          subject: `${otp} ${tpl.subjectSuffix}`,
+          text: `Your PayFlow ${tpl.smsAction} is: ${otp}. It expires in ${tpl.expiryMinutes}. If you did not request this, please secure your account immediately.`,
           html: htmlContent,
         });
         this.logger.log(`Real email sent successfully to ${to} (MessageID: ${info.messageId})`);
@@ -159,7 +218,7 @@ export class OtpDeliveryService {
         return { success: false, message: `Email sending failed: ${err.message}` };
       }
     } else {
-      this.logger.log(`[SIMULATED EMAIL DELIVERED] To: ${to} | Subject: Password Reset OTP | Code: ${otp}`);
+      this.logger.log(`[SIMULATED EMAIL DELIVERED] To: ${to} | Subject: ${tpl.simSubjectLabel} | Code: ${otp}`);
       return { success: true, message: `Verification code sent to email (simulated in dev)` };
     }
   }
@@ -167,7 +226,8 @@ export class OtpDeliveryService {
   /**
    * Send SMS via Twilio or Indian Fast2SMS gateway
    */
-  async sendSms(phone: string, otp: string): Promise<{ success: boolean; message: string }> {
+  async sendSms(phone: string, otp: string, purpose: OtpPurpose = 'password-reset'): Promise<{ success: boolean; message: string }> {
+    const tpl = OTP_TEMPLATES[purpose];
     let formattedPhone = phone.trim();
     if (!formattedPhone.startsWith('+')) {
       const cleanDigits = formattedPhone.replace(/\D/g, '');
@@ -178,7 +238,7 @@ export class OtpDeliveryService {
       }
     }
 
-    const messageText = `PayFlow Security: Your password reset verification code is ${otp}. Valid for 03 minutes. Never share this OTP with anyone.`;
+    const messageText = `PayFlow Security: Your ${tpl.smsAction} is ${otp}. Valid for ${tpl.expiryMinutes}. Never share this OTP with anyone.`;
 
     // 1. Try Twilio if credentials configured
     const twilioSid = this.config.get<string>('TWILIO_ACCOUNT_SID') || process.env.TWILIO_ACCOUNT_SID;

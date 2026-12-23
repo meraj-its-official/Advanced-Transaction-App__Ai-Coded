@@ -24,11 +24,15 @@ import { Modal } from '@/components/ui/modal';
 import { TransactionStatusBadge } from '@/components/ui/badge';
 import { TransactionCard, TransactionItem } from '@/components/features/transaction-card';
 import { paymentsApi } from '@/lib/api';
+import { useAuthStore } from '@/store/auth.store';
+import { downloadTransactionStatementPdf } from '@/lib/export-statement-pdf';
 import { formatCurrency, formatDate } from '@/lib/utils';
 
 export default function TransactionsPage() {
+  const { user, wallet } = useAuthStore();
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isExporting, setIsExporting] = useState(false);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [selectedType, setSelectedType] = useState('ALL');
@@ -87,6 +91,50 @@ export default function TransactionsPage() {
     toast.success('Copied to clipboard');
   };
 
+  const handleExportPdf = async () => {
+    try {
+      setIsExporting(true);
+      const collected: TransactionItem[] = [];
+      let currentPage = 1;
+      let maxPages = 1;
+
+      // Paginate through up to 10 pages (1,000 rows max) matching current filters
+      do {
+        const res = await paymentsApi.getTransactions({
+          page: currentPage,
+          limit: 100,
+          type: selectedType === 'ALL' ? undefined : selectedType,
+          search: debouncedSearch || undefined,
+        });
+        const raw = res.data?.data || res.data;
+        const items: TransactionItem[] =
+          raw?.items || raw?.data || (Array.isArray(raw) ? raw : []);
+        maxPages = raw?.totalPages || raw?.meta?.totalPages || 1;
+        collected.push(...items);
+        currentPage++;
+      } while (currentPage <= maxPages && currentPage <= 10);
+
+      if (collected.length === 0) {
+        toast.error('No transactions available to export');
+        return;
+      }
+
+      downloadTransactionStatementPdf({
+        transactions: collected,
+        user,
+        wallet,
+        filterType: selectedType,
+        searchQuery: debouncedSearch || undefined,
+      });
+      toast.success(`Downloaded PDF statement (${collected.length} transactions)`);
+    } catch (err) {
+      console.error('Failed to export PDF statement:', err);
+      toast.error('Failed to generate PDF statement. Please try again.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const filterTabs = [
     { id: 'ALL', label: 'All Transactions' },
     { id: 'TRANSFER', label: 'Transfers' },
@@ -110,10 +158,11 @@ export default function TransactionsPage() {
         <Button
           variant="outline"
           size="sm"
-          onClick={() => toast.success('Exporting monthly statement CSV...')}
+          loading={isExporting}
+          onClick={handleExportPdf}
           leftIcon={<Download className="w-4 h-4" />}
         >
-          Export CSV
+          {isExporting ? 'Generating PDF...' : 'Export PDF'}
         </Button>
       </div>
 

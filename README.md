@@ -67,12 +67,14 @@
 - **Withdraw** to linked bank account
 - Payment PIN gate on all sensitive operations
 - Wallet ID shown on Profile Card for easy P2P discovery
+- **Receive Payment QR Code Modal** — clicking **Scan QR** on the Dashboard opens a pop-up card displaying a unique scannable QR code (`qrcode.react`), mixed **PayFlow UPI ID** (`<mobile>.<walletSuffix>@payflow`), optional requested amount embedding, one-click copy, and PNG download
 
 ### 💸 P2P Payments
 
-- Send money by **phone number** or **wallet ID**
+- Send money by **PayFlow UPI ID** (linked to each user's wallet & shown below their Receive QR Code, `<mobile>.<walletSuffix>@payflow`), **QR Code (`upi://pay?...` link or uploaded QR image scan)**, **phone number**, or **wallet ID** with **category tagging** (`P2P Transfers`, `Food & Dining`, `Shopping`, `Bills & Utilities`, `Travel & Fuel`, `Rent & Housing`, etc.)
 - Transaction search and **type filter** (all / sent / received)
 - Paginated transaction history with timestamps, amounts, and counterparty info
+- **PDF Statement Export** — generate & download branded multi-page PDF account statements (powered by `jsPDF` + `jspdf-autotable`) respecting active search and filters
 - Full transaction detail view
 
 ### 📊 Analytics & Reporting
@@ -80,15 +82,16 @@
 - **Month-over-month percentage change** for sent, received, and transaction count
 - **Settlement rate** — percentage of transactions fully completed
 - **Weekly trend** sparkline chart
-- **Spending category breakdown** (pie/donut chart via Recharts)
+- **Transaction Category Pie/Donut Chart** — automatic classification from payment category tags, note keywords, and transaction types, with interactive **Spending / All Txns** scope toggle, share percentages, and center total summary
 - Spending trends bar chart
 
 ### 🏦 Wallet & Payment Sources
 
-- Link bank accounts (account number + IFSC validation)
-- Unlink bank accounts
-- Real empty-state when no accounts are linked
-- Displays linked card details with masked account numbers
+- **All-India Bank Directory Pop-up** — displays **6 Major Indian Banks** (`SBI`, `HDFC`, `ICICI`, `Axis`, `Kotak`, `PNB`) statically on top with authentic SVG bank logos, plus **35+ remaining Indian banks** in a searchable scrollable directory
+- **Mandatory eKYC & Annual Re-eKYC (with Mandatory OTP)** — bank linking is strictly blocked without active eKYC verified using **12-digit Aadhaar**, **PAN Card**, **Bank-Linked Mobile Number**, and a mandatory **6-digit eKYC OTP** dispatched to both Email and Bank-Linked Mobile (5-minute TTL, bcrypt-hashed & document-bound), generating a **15-digit eKYC Number** with consecutive-year Re-eKYC renewal
+- **Open New Bank Account (with Mandatory OTP)** — new users can open an account directly in any selected bank by submitting KYC documents, Name, DOB, Parent/Guardian Name, Structured Address (`Street`, `City`, `District`, `State`, `Pincode`), Annual Income, Occupation, Linked Mobile & Email, optional Nominee Name, and mandatory **6-digit eKYC OTP** verification — randomly generating an **11-digit Account Number**, **15-digit eKYC Number**, **11-digit CIFS Number**, **Random 6-Digit IFSC Code** (`<4-char Bank Code>0<6 random digits>`, e.g. `SBIN0482913`), and showing the formatted **Bank Address**
+- Unlink bank accounts & real empty-state when no accounts are linked
+- Displays linked bank logos, masked account numbers, Bank Address, 15-digit eKYC badges, and CIFS numbers
 
 ### 🛡️ Security (Arcjet Enterprise)
 
@@ -109,7 +112,8 @@
 - **Dark theme** — `#0a0a0f` background, indigo-violet gradient accents
 - **Split-screen auth cover** with 5 rotating financial quotes (auto-advance every 6 s)
 - **Sidebar toggle** — hide/show with animated icon
-- **Profile Card Modal** — user info, wallet ID, PIN status badge, delete account flow
+- **Profile Card Modal** — user info, wallet ID, PIN status badge, **inline Add/Update Mobile Number** (for Google OAuth & existing users), **Sign Out** button, and delete account flow
+- **Receive QR Code Modal** — Dashboard quick-action pop-up displaying unique QR code and UPI-style PayFlow ID (`mobile.wallet@payflow`)
 - Responsive layout (mobile-first)
 - Framer Motion micro-animations
 - Toast notifications
@@ -481,6 +485,7 @@ Guarded by NestJS Controller Decorators & Global `ArcjetSecurityGuard`:
 | `POST`   | `/api/auth/set-pin`         | ✅ Session / JWT | `PIN`       | • Strict PIN brute-force defense<br>• Bot blocked<br>• Sliding window: 5 attempts / 5 min | Set or update 6-digit bcrypt-hashed payment PIN                                            |
 | `GET`    | `/api/auth/me`              | ✅ Session / JWT | `STANDARD`  | • Token bucket: capacity 200, refill 100/min<br>• Arcjet Shield + Bot detection           | Get authenticated user profile & wallet status                                             |
 | `GET`    | `/api/auth/profile`         | ✅ Session / JWT | `STANDARD`  | • Token bucket: capacity 200, refill 100/min<br>• Arcjet Shield + Bot detection           | Alias for `/api/auth/me`                                                                   |
+| `PATCH`  | `/api/auth/phone`           | ✅ Session / JWT | `AUTH`      | • Rate limit: 10 req / 1 min<br>• Bot blocked + Shield                                    | Add or update user's 10-digit mobile number (validates uniqueness)                         |
 | `POST`   | `/api/auth/refresh`         | ❌ None          | `STANDARD`  | • Token bucket rate limit<br>• Shield                                                     | Refresh expired JWT access token using refresh token                                       |
 | `DELETE` | `/api/auth/account`         | ✅ Session / JWT | `STANDARD`  | • Shield + Bot detection                                                                  | Soft-delete account: sets `isDeleted`, `deletedAt`, scrubs credentials & frees email/phone |
 | `POST`   | `/api/auth/register`        | ❌ None          | `SIGNUP`    | • Disposable email blocked<br>• Sliding window: 5 / 10 min                                | Direct NestJS registration (creates User + Better Auth Account)                            |
@@ -500,12 +505,13 @@ Guarded by NestJS Controller Decorators & Global `ArcjetSecurityGuard`:
 
 ### 4. Payments Endpoints
 
-| Method | Path                        | Auth Required    | Arcjet Tier | Protection Rules                                                            | Description                                                |
-| ------ | --------------------------- | ---------------- | ----------- | --------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `POST` | `/api/payments/send`        | ✅ Session / JWT | `FINANCIAL` | • Strict sliding window: 15 req / 1 min<br>• Zero bot tolerance<br>• Shield | Send P2P money to user by phone number or wallet ID        |
-| `GET`  | `/api/payments/recipients`  | ✅ Session / JWT | `STANDARD`  | Token bucket: 200 cap, 100/min                                              | Search recipient users by phone or name                    |
-| `GET`  | `/api/payments/history`     | ✅ Session / JWT | `STANDARD`  | Token bucket: 200 cap, 100/min                                              | Get paginated transaction history with type/search filters |
-| `GET`  | `/api/payments/history/:id` | ✅ Session / JWT | `STANDARD`  | Token bucket: 200 cap, 100/min                                              | Get single transaction detail                              |
+| Method | Path                                    | Auth Required    | Arcjet Tier | Protection Rules                                                            | Description                                                               |
+| ------ | --------------------------------------- | ---------------- | ----------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `POST` | `/api/payments/send`                    | ✅ Session / JWT | `FINANCIAL` | • Strict sliding window: 15 req / 1 min<br>• Zero bot tolerance<br>• Shield | Send P2P money via PayFlow UPI ID, QR `upi://pay` URI, or mobile number   |
+| `GET`  | `/api/payments/lookup?identifier=...`   | ✅ Session / JWT | `STANDARD`  | Token bucket: 200 cap, 100/min                                              | Lookup active recipient wallet by PayFlow UPI ID, QR URI, or mobile       |
+| `GET`  | `/api/payments/recipients`              | ✅ Session / JWT | `STANDARD`  | Token bucket: 200 cap, 100/min                                              | Search recipient users by name, phone, email, or PayFlow UPI ID           |
+| `GET`  | `/api/payments/history`                 | ✅ Session / JWT | `STANDARD`  | Token bucket: 200 cap, 100/min                                              | Get paginated transaction history with type/search filters                |
+| `GET`  | `/api/payments/history/:id`             | ✅ Session / JWT | `STANDARD`  | Token bucket: 200 cap, 100/min                                              | Get single transaction detail                                             |
 
 ### Analytics Endpoints
 
@@ -517,11 +523,15 @@ Guarded by NestJS Controller Decorators & Global `ArcjetSecurityGuard`:
 
 ### Bank Accounts Endpoints
 
-| Method   | Path                     | Auth   | Description               |
-| -------- | ------------------------ | ------ | ------------------------- |
-| `GET`    | `/api/bank-accounts`     | ✅ JWT | List linked bank accounts |
-| `POST`   | `/api/bank-accounts`     | ✅ JWT | Link a new bank account   |
-| `DELETE` | `/api/bank-accounts/:id` | ✅ JWT | Unlink a bank account     |
+| Method   | Path                               | Auth             | Arcjet Tier | Description                                                                                  |
+| -------- | ---------------------------------- | ---------------- | ----------- | -------------------------------------------------------------------------------------------- |
+| `GET`    | `/api/bank-accounts`               | ✅ Session / JWT | `STANDARD`  | List linked bank accounts                                                                    |
+| `GET`    | `/api/bank-accounts/ekyc-status`   | ✅ Session / JWT | `STANDARD`  | Get eKYC & annual Re-eKYC verification status                                                |
+| `POST`   | `/api/bank-accounts/ekyc/send-otp` | ✅ Session / JWT | `AUTH`      | Dispatch mandatory 6-digit eKYC OTP (5m TTL) to Email & Bank-Linked Mobile                   |
+| `POST`   | `/api/bank-accounts/ekyc`          | ✅ Session / JWT | `AUTH`      | Complete/renew eKYC after OTP check with Aadhaar, PAN & mobile; generates 15-digit eKYC No   |
+| `POST`   | `/api/bank-accounts/open-account`  | ✅ Session / JWT | `AUTH`      | Open new bank account after OTP check with full KYC; generates Account, eKYC & CIFS Numbers  |
+| `POST`   | `/api/bank-accounts`               | ✅ Session / JWT | `AUTH`      | Link existing bank account (enforces mandatory active eKYC)                                  |
+| `DELETE` | `/api/bank-accounts/:id`           | ✅ Session / JWT | `STANDARD`  | Unlink a bank account                                                                        |
 
 ### Notifications Endpoints
 

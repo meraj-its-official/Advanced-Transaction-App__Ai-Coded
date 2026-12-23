@@ -33,11 +33,97 @@ const CATEGORY_PALETTE = [
   '#3b82f6',
   '#10b981',
   '#f59e0b',
+  '#06b6d4',
+  '#f43f5e',
 ] as const;
+
+// Pre-compiled keyword-to-category rules evaluated in O(K) over normalized note text
+const KEYWORD_CATEGORY_RULES: ReadonlyArray<{ keywords: readonly string[]; category: string }> = [
+  {
+    category: 'Food & Dining',
+    keywords: ['food', 'dinner', 'lunch', 'breakfast', 'coffee', 'cafe', 'tea', 'zomato', 'swiggy', 'restaurant', 'pizza', 'meal', 'snack', 'grocery', 'groceries'],
+  },
+  {
+    category: 'Rent & Housing',
+    keywords: ['rent', 'house', 'flat', 'apartment', 'pg', 'hostel', 'maintenance', 'deposit', 'broker'],
+  },
+  {
+    category: 'Bills & Utilities',
+    keywords: ['bill', 'electricity', 'water', 'wifi', 'broadband', 'internet', 'recharge', 'mobile', 'gas', 'utility', 'dth'],
+  },
+  {
+    category: 'Shopping',
+    keywords: ['shop', 'shopping', 'amazon', 'flipkart', 'myntra', 'store', 'mall', 'clothes', 'shoes', 'order', 'purchase'],
+  },
+  {
+    category: 'Travel & Fuel',
+    keywords: ['uber', 'ola', 'rapido', 'cab', 'taxi', 'auto', 'metro', 'fuel', 'petrol', 'diesel', 'flight', 'train', 'bus', 'ticket', 'travel', 'trip'],
+  },
+  {
+    category: 'Entertainment',
+    keywords: ['movie', 'cinema', 'netflix', 'spotify', 'prime', 'hotstar', 'game', 'concert', 'party', 'club'],
+  },
+  {
+    category: 'Health & Medical',
+    keywords: ['health', 'medical', 'medicine', 'pharmacy', 'doctor', 'hospital', 'clinic', 'lab', 'gym', 'fitness'],
+  },
+];
 
 @Injectable()
 export class AnalyticsService {
   constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Classifies any transaction into a meaningful spending/activity category.
+   * Priority: Explicit metadata.category -> Keyword inference on description/note -> TransactionType fallback.
+   */
+  private classifyTransactionCategory(
+    txn: { type: string; fromWalletId: string | null; toWalletId: string | null; description?: string | null; metadata?: any },
+    walletId: string,
+  ): string {
+    const explicitCategory = txn.metadata?.category;
+    if (typeof explicitCategory === 'string' && explicitCategory.trim().length > 0) {
+      return explicitCategory.trim();
+    }
+
+    const noteText = `${txn.description || ''} ${txn.metadata?.note || ''}`.toLowerCase().trim();
+    if (noteText.length > 0) {
+      for (const rule of KEYWORD_CATEGORY_RULES) {
+        for (const kw of rule.keywords) {
+          if (noteText.includes(kw)) {
+            return rule.category;
+          }
+        }
+      }
+    }
+
+    if (txn.type === 'TOP_UP') return 'Wallet Top-Up';
+    if (txn.type === 'WITHDRAWAL') return 'Bank Withdrawal';
+    if (txn.type === 'REFUND') return 'Refunds';
+    if (txn.type === 'PAYMENT') return 'Bills & Utilities';
+    if (txn.type === 'TRANSFER') {
+      return txn.toWalletId === walletId && txn.fromWalletId !== walletId
+        ? 'Received Transfers'
+        : 'P2P Transfers';
+    }
+    return 'Other';
+  }
+
+  private buildCategoryChartData(
+    categoryMap: Map<string, { value: number; count: number }>,
+    totalAmount: number,
+  ) {
+    return Array.from(categoryMap.entries())
+      .sort((a, b) => b[1].value - a[1].value)
+      .map(([name, stats], idx) => ({
+        name,
+        value: Number(stats.value.toFixed(2)),
+        count: stats.count,
+        percentage:
+          totalAmount > 0 ? Math.round((stats.value / totalAmount) * 1000) / 10 : 0,
+        color: CATEGORY_PALETTE[idx % CATEGORY_PALETTE.length],
+      }));
+  }
 
   /**
    * Computes percentage change in O(1) time and O(1) space.
@@ -280,6 +366,7 @@ export class AnalyticsService {
         toWalletId: true,
         amount: true,
         type: true,
+        description: true,
         createdAt: true,
         metadata: true,
       },
@@ -296,8 +383,9 @@ export class AnalyticsService {
       };
     });
 
-    // Hash Map for dynamic categories: O(1) amortized insert/update
-    const categoryMap = new Map<string, number>();
+    // Hash Maps for category aggregation: O(1) amortized insert/update
+    const spendingCategoryMap = new Map<string, { value: number; count: number }>();
+    const activityCategoryMap = new Map<string, { value: number; count: number }>();
     // Typed array for day-of-week frequencies: O(1) fixed space (28 bytes)
     const dayCounts = new Int32Array(7);
 
@@ -337,43 +425,41 @@ export class AnalyticsService {
         }
       }
 
+      const categoryName = this.classifyTransactionCategory(txn, wallet.id);
+
+      // Track across ALL completed transactions (Spending + Top-ups + Received)
+      const activityEntry = activityCategoryMap.get(categoryName);
+      if (activityEntry) {
+        activityEntry.value += amt;
+        activityEntry.count += 1;
+      } else {
+        activityCategoryMap.set(categoryName, { value: amt, count: 1 });
+      }
+
       if (txn.fromWalletId === wallet.id) {
         totalOutflow += amt;
         if (amt > biggestTransaction) {
           biggestTransaction = amt;
         }
 
-        const cat =
-          (txn.metadata as any)?.category ||
-          (txn.type === 'TRANSFER'
-            ? 'Transfer & Friends'
-            : txn.type === 'WITHDRAWAL'
-            ? 'Bank Settlement'
-            : txn.type === 'PAYMENT'
-            ? 'Bills & Utilities'
-            : 'Other');
-        categoryMap.set(cat, (categoryMap.get(cat) || 0) + amt);
+        const spendEntry = spendingCategoryMap.get(categoryName);
+        if (spendEntry) {
+          spendEntry.value += amt;
+          spendEntry.count += 1;
+        } else {
+          spendingCategoryMap.set(categoryName, { value: amt, count: 1 });
+        }
       } else if (txn.toWalletId === wallet.id) {
         totalInflow += amt;
       }
     }
 
-    // Sort categories descending by spend: O(C log C) where C is small category count
-    let categoryData = Array.from(categoryMap.entries())
-      .sort((a, b) => b[1] - a[1])
-      .map(([name, value], idx) => ({
-        name,
-        value,
-        color: CATEGORY_PALETTE[idx % CATEGORY_PALETTE.length],
-      }));
-
-    if (categoryData.length === 0) {
-      categoryData = [
-        { name: 'Transfers', value: 0, color: '#6366f1' },
-        { name: 'Withdrawals', value: 0, color: '#8b5cf6' },
-        { name: 'Utilities', value: 0, color: '#ec4899' },
-      ];
-    }
+    // Sort categories descending by amount: O(C log C) where C is small category count
+    const categoryData = this.buildCategoryChartData(spendingCategoryMap, totalOutflow);
+    const activityCategoryData = this.buildCategoryChartData(
+      activityCategoryMap,
+      allTxnTotalAmount,
+    );
 
     const busiestDayName =
       busiestDayIdx >= 0
@@ -395,6 +481,7 @@ export class AnalyticsService {
       monthlyTrend: monthlyTrendData,
       categoryBreakdown: categoryData,
       categories: categoryData,
+      allCategoryBreakdown: activityCategoryData,
       metrics: {
         avgTransaction,
         biggestTransaction,

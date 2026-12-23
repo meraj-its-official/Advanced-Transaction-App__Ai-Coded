@@ -192,6 +192,73 @@ export class AuthService {
     };
   }
 
+  async updatePhone(userId: string, rawPhone: string) {
+    const cleanPhone = (rawPhone || "")
+      .trim()
+      .replace(/^\+91/, "")
+      .replace(/\D/g, "");
+
+    if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+      throw new BadRequestException(
+        "Please enter a valid 10-digit mobile number starting with 6-9",
+      );
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, phone: true, isActive: true, isDeleted: true },
+    });
+    if (!user || !user.isActive || user.isDeleted) {
+      throw new NotFoundException("User not found");
+    }
+
+    // O(1) short-circuit if unchanged
+    if (user.phone === cleanPhone) {
+      return {
+        success: true,
+        phone: cleanPhone,
+        message: "Mobile number is already up to date",
+      };
+    }
+
+    // Ensure phone is not claimed by another active account
+    const conflict = await this.prisma.user.findFirst({
+      where: {
+        id: { not: userId },
+        isDeleted: false,
+        OR: [{ phone: cleanPhone }, { phone: `+91${cleanPhone}` }],
+      },
+      select: { id: true },
+    });
+
+    if (conflict) {
+      throw new ConflictException(
+        "This mobile number is already linked to another PayFlow account",
+      );
+    }
+
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: { phone: cleanPhone },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        phone: true,
+        kycStatus: true,
+        isActive: true,
+        createdAt: true,
+      },
+    });
+
+    return {
+      success: true,
+      phone: updated.phone,
+      user: updated,
+      message: "Mobile number updated successfully",
+    };
+  }
+
   async setPin(userId: string, pin: string, password?: string) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException("User not found");

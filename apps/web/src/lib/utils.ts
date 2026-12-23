@@ -48,3 +48,45 @@ export function truncate(str: string, length: number): string {
   if (str.length <= length) return str;
   return str.slice(0, length) + "…";
 }
+
+export function buildPayflowUpiId(
+  user?: { id?: string; phone?: string | null; email?: string | null } | null,
+  walletId?: string | null,
+): { upiId: string; cleanPhone: string } {
+  if (!user) return { upiId: "", cleanPhone: "" };
+  const normalizedPhone = (user.phone || "").replace(/^\+91/, "").replace(/\D/g, "");
+  const walletSuffix = (walletId || user.id || "wallet").slice(-6);
+  const identifier = normalizedPhone
+    ? normalizedPhone
+    : (user.email?.split("@")[0] || "user").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+  return {
+    upiId: `${identifier}.${walletSuffix}@payflow`,
+    cleanPhone: normalizedPhone,
+  };
+}
+
+export function parseUpiPayload(raw: string): {
+  isUpiUri: boolean;
+  upiId: string;
+  payeeName?: string;
+  amount?: string;
+  note?: string;
+} {
+  const trimmed = (raw || "").trim();
+  if (!/^upi:\/\//i.test(trimmed)) {
+    return { isUpiUri: false, upiId: trimmed };
+  }
+  const qIdx = trimmed.indexOf("?");
+  if (qIdx === -1) {
+    return { isUpiUri: true, upiId: "" };
+  }
+  const params = new URLSearchParams(trimmed.slice(qIdx + 1));
+  return {
+    isUpiUri: true,
+    upiId: (params.get("pa") || "").trim(),
+    payeeName: params.get("pn")?.trim() || undefined,
+    amount: params.get("am")?.trim() || undefined,
+    note: params.get("tn")?.trim() || undefined,
+  };
+}

@@ -2,6 +2,7 @@ import {
   Controller,
   Post,
   Get,
+  Patch,
   Delete,
   Body,
   UseGuards,
@@ -14,6 +15,7 @@ import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { ForgotPasswordDto, ResetPasswordDto } from './dto/forgot-password.dto';
+import { UpdatePhoneDto } from './dto/update-phone.dto';
 import { JwtAuthGuard } from './auth.guard';
 import { CurrentUser } from '../decorators/current-user.decorator';
 import { ArcjetAuth, ArcjetSignup, ArcjetPin } from '../arcjet/arcjet.decorators';
@@ -84,6 +86,18 @@ export class AuthController {
   @ApiOperation({ summary: 'Get current user profile (alias)' })
   async getProfile(@CurrentUser('id') userId: string) {
     return this.authService.getMe(userId);
+  }
+
+  @Patch('phone')
+  @ArcjetAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Add or update user mobile number' })
+  async updatePhone(
+    @CurrentUser('id') userId: string,
+    @Body() dto: UpdatePhoneDto,
+  ) {
+    return this.authService.updatePhone(userId, dto.phone);
   }
 
   @Post('set-pin')

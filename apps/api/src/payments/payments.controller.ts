@@ -23,7 +23,7 @@ export class PaymentsController {
 
   @Post('send')
   @ArcjetFinancial()
-  @ApiOperation({ summary: 'Send money to another user by phone number' })
+  @ApiOperation({ summary: 'Send money to another user by PayFlow UPI ID, QR URI, or mobile number' })
   async sendMoney(
     @CurrentUser('id') userId: string,
     @Body() dto: SendMoneyDto,
@@ -58,8 +58,14 @@ export class PaymentsController {
     return this.paymentsService.getHistory(userId, dto);
   }
 
+  @Get('lookup')
+  @ApiOperation({ summary: 'Lookup recipient user by PayFlow UPI ID, upi://pay QR URI, or mobile number' })
+  async lookupByQuery(@Query('identifier') identifier: string) {
+    return this.paymentsService.lookupUser(identifier);
+  }
+
   @Get('lookup/:phone')
-  @ApiOperation({ summary: 'Lookup recipient user by phone number' })
+  @ApiOperation({ summary: 'Lookup recipient user by phone number or UPI identifier' })
   async lookupUser(@Param('phone') phone: string) {
     return this.paymentsService.lookupUser(phone);
   }

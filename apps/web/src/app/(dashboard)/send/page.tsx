@@ -16,6 +16,9 @@ import {
   X,
   AlertCircle,
   Sparkles,
+  QrCode,
+  AtSign,
+  Upload,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { Card } from "@/components/ui/card";
@@ -23,7 +26,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PinInput } from "@/components/ui/pin-input";
 import { Modal } from "@/components/ui/modal";
-import { formatCurrency, formatPhone, getInitials } from "@/lib/utils";
+import {
+  formatCurrency,
+  formatPhone,
+  getInitials,
+  buildPayflowUpiId,
+  parseUpiPayload,
+} from "@/lib/utils";
+import { decodeQrCodeFromFile } from "@/lib/qr-decoder";
 import { useAuthStore } from "@/store/auth.store";
 import { paymentsApi } from "@/lib/api";
 
@@ -32,6 +42,7 @@ interface Recipient {
   name: string;
   phone: string;
   email?: string;
+  upiId?: string;
   isVerified?: boolean;
   hasWallet?: boolean;
 }
@@ -46,11 +57,31 @@ export default function SendMoneyPage() {
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Selected recipient & form state
+  const [paymentMode, setPaymentMode] = useState<"upi" | "phone">("upi");
   const [recipient, setRecipient] = useState<Recipient | null>(null);
+  const [upiInput, setUpiInput] = useState("");
   const [phone, setPhone] = useState("");
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
+  const [category, setCategory] = useState("P2P Transfers");
   const [isLookingUp, setIsLookingUp] = useState(false);
+  const qrFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const ownUpi = useMemo(
+    () => buildPayflowUpiId(currentUser, wallet?.id),
+    [currentUser, wallet],
+  );
+
+  const paymentCategories = [
+    "P2P Transfers",
+    "Food & Dining",
+    "Shopping",
+    "Bills & Utilities",
+    "Travel & Fuel",
+    "Rent & Housing",
+    "Entertainment",
+    "Health & Medical",
+  ] as const;
 
   // Confirmation & PIN modal
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
@@ -63,6 +94,8 @@ export default function SendMoneyPage() {
     referenceId?: string;
     amount: number;
     recipientName: string;
+    recipientUpiId?: string;
+    paymentMethod?: "UPI" | "MOBILE";
     date: string;
   } | null>(null);
 
@@ -109,7 +142,8 @@ export default function SendMoneyPage() {
     return dbRecipients.filter(
       (u) =>
         u.name.toLowerCase().includes(q) ||
-        u.phone.includes(q) ||
+        (u.phone && u.phone.includes(q)) ||
+        (u.upiId && u.upiId.toLowerCase().includes(q)) ||
         (u.email && u.email.toLowerCase().includes(q)),
     );
   }, [dbRecipients, searchQuery]);
@@ -117,42 +151,84 @@ export default function SendMoneyPage() {
   // Handle selecting a dynamic recipient from the database list
   const handleSelectRecipient = (user: Recipient) => {
     setRecipient(user);
-    setPhone(user.phone.replace(/^\+91/, ""));
+    if (user.upiId) setUpiInput(user.upiId);
+    if (user.phone) setPhone(user.phone.replace(/^\+91/, ""));
+    if (paymentMode === "upi" && !user.upiId && user.phone) {
+      setPaymentMode("phone");
+    } else if (paymentMode === "phone" && !user.phone && user.upiId) {
+      setPaymentMode("upi");
+    }
   };
 
-  // Handle manual phone number lookup dynamically in the database
-  const handlePhoneLookup = async () => {
-    const cleanPhone = phone.trim().replace(/\D/g, "");
-    if (cleanPhone.length !== 10) {
-      toast.error("Please enter a valid 10-digit mobile number");
-      return;
+  // Unified lookup for PayFlow UPI ID, QR `upi://pay?...` payload, or 10-digit Mobile Number
+  const verifyRecipientIdentifier = async (
+    rawValue: string,
+    mode: "upi" | "phone",
+  ) => {
+    const parsed = parseUpiPayload(rawValue);
+    let lookupTarget = parsed.upiId || rawValue.trim();
+
+    if (parsed.isUpiUri) {
+      if (!parsed.upiId) {
+        toast.error("Invalid UPI QR link (missing PayFlow UPI ID)");
+        return;
+      }
+      setUpiInput(parsed.upiId);
+      if (parsed.amount && !amount) setAmount(parsed.amount);
+      if (parsed.note && !description) setDescription(parsed.note);
+      lookupTarget = parsed.upiId;
     }
 
-    if (
-      currentUser?.phone &&
-      currentUser.phone.replace(/\D/g, "").endsWith(cleanPhone)
-    ) {
-      toast.error("You cannot send money to yourself");
-      return;
+    if (mode === "phone" && !parsed.isUpiUri) {
+      const cleanPhone = lookupTarget.replace(/\D/g, "");
+      if (cleanPhone.length !== 10) {
+        toast.error("Please enter a valid 10-digit mobile number");
+        return;
+      }
+      if (
+        currentUser?.phone &&
+        currentUser.phone.replace(/\D/g, "").endsWith(cleanPhone)
+      ) {
+        toast.error("You cannot send money to yourself");
+        return;
+      }
+      lookupTarget = cleanPhone;
+    } else {
+      if (!lookupTarget || !lookupTarget.includes("@")) {
+        toast.error("Enter a valid PayFlow UPI ID (e.g. 9876543210.xxxxxx@payflow)");
+        return;
+      }
+      if (ownUpi.upiId && lookupTarget.toLowerCase() === ownUpi.upiId.toLowerCase()) {
+        toast.error("You cannot send money to your own UPI ID");
+        return;
+      }
     }
 
     try {
       setIsLookingUp(true);
-      const res = await paymentsApi.lookupUser(cleanPhone);
+      const res = await paymentsApi.lookupUser(lookupTarget);
       const data = res.data?.data || res.data;
       if (data && data.name) {
+        if (data.id === currentUser?.id) {
+          setRecipient(null);
+          toast.error("You cannot send money to yourself");
+          return;
+        }
         setRecipient({
           id: data.id,
           name: data.name,
-          phone: data.phone || cleanPhone,
+          phone: data.phone || "",
           email: data.email,
+          upiId: data.upiId,
           isVerified: data.isVerified ?? true,
           hasWallet: data.hasWallet ?? true,
         });
-        toast.success(`Found user: ${data.name}`);
+        if (data.upiId) setUpiInput(data.upiId);
+        if (data.phone) setPhone(data.phone.replace(/^\+91/, ""));
+        toast.success(`Verified ${data.name}${data.upiId ? ` (${data.upiId})` : ""}`);
       } else {
         setRecipient(null);
-        toast.error("User not found with this mobile number in database");
+        toast.error("No wallet user found for this UPI ID or mobile number");
       }
     } catch (err: unknown) {
       setRecipient(null);
@@ -162,12 +238,53 @@ export default function SendMoneyPage() {
       };
       const errMsg =
         error.response?.data?.message ||
-        "User not found in database with this phone number";
+        "Recipient not found in database with this UPI ID or mobile number";
       toast.error(errMsg);
     } finally {
       setIsLookingUp(false);
     }
   };
+
+  // Decode an uploaded QR code image (PNG/JPEG/WebP/SVG) across all browsers using jsQR fallback
+  const handleQrImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    try {
+      setIsLookingUp(true);
+      const rawQr = await decodeQrCodeFromFile(file);
+      if (!rawQr) {
+        toast.error("No valid QR code found in the selected image");
+        return;
+      }
+      setPaymentMode("upi");
+      await verifyRecipientIdentifier(rawQr, "upi");
+    } catch {
+      toast.error("Unable to read QR code image. Try another image or enter the UPI ID directly.");
+    } finally {
+      setIsLookingUp(false);
+    }
+  };
+
+  // Auto-populate if opened via ?to=<upiId|phone>&am=<amount>&tn=<note>
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const to = params.get("to");
+    const am = params.get("am");
+    const tn = params.get("tn");
+    if (am && !isNaN(Number(am))) setAmount(am);
+    if (tn) setDescription(tn);
+    if (to) {
+      const mode = to.includes("@") || to.toLowerCase().startsWith("upi://") ? "upi" : "phone";
+      setPaymentMode(mode);
+      if (mode === "upi") setUpiInput(to);
+      else setPhone(to.replace(/\D/g, "").slice(0, 10));
+      verifyRecipientIdentifier(to, mode);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleInitiateSend = (e: React.FormEvent) => {
     e.preventDefault();
@@ -199,11 +316,19 @@ export default function SendMoneyPage() {
 
     try {
       setIsSubmitting(true);
+      const activeIdentifier =
+        paymentMode === "upi"
+          ? recipient?.upiId || upiInput.trim()
+          : recipient?.phone || phone.trim();
+
       const res = await paymentsApi.sendMoney({
-        recipientPhone: recipient?.phone || phone,
+        recipientIdentifier: activeIdentifier,
+        recipientPhone: recipient?.phone || (paymentMode === "phone" ? phone.trim() : undefined),
+        recipientUpiId: paymentMode === "upi" ? activeIdentifier : recipient?.upiId,
         amount: amountNum,
         note: description || undefined,
         description: description || undefined,
+        category,
         pin,
       });
 
@@ -217,7 +342,9 @@ export default function SendMoneyPage() {
         id: txId,
         referenceId: refId,
         amount: amountNum,
-        recipientName: recipient?.name || "Recipient",
+        recipientName: data?.recipient?.name || recipient?.name || "Recipient",
+        recipientUpiId: data?.recipient?.upiId || recipient?.upiId,
+        paymentMethod: data?.paymentMethod || (paymentMode === "upi" ? "UPI" : "MOBILE"),
         date: new Date().toISOString(),
       });
 
@@ -240,9 +367,11 @@ export default function SendMoneyPage() {
 
   const handleReset = () => {
     setTransactionResult(null);
+    setUpiInput("");
     setPhone("");
     setAmount("");
     setDescription("");
+    setCategory("P2P Transfers");
     setRecipient(null);
     setPin("");
     fetchRecipients();
@@ -257,7 +386,7 @@ export default function SendMoneyPage() {
           Send Money
         </h1>
         <p className="text-sm text-slate-400 mt-1">
-          Instant zero-fee transfer to any registered wallet user
+          Instant zero-fee transfer via PayFlow UPI ID (QR linked) or Mobile Number
         </p>
       </div>
 
@@ -298,6 +427,22 @@ export default function SendMoneyPage() {
                 </span>
               </div>
             )}
+            {transactionResult.recipientUpiId && (
+              <div className="flex justify-between">
+                <span className="text-slate-500">Recipient UPI ID:</span>
+                <span className="font-mono text-indigo-300">
+                  {transactionResult.recipientUpiId}
+                </span>
+              </div>
+            )}
+            <div className="flex justify-between">
+              <span className="text-slate-500">Payment Mode:</span>
+              <span className="text-slate-200 font-medium">
+                {transactionResult.paymentMethod === "UPI"
+                  ? "PayFlow UPI ID"
+                  : "Mobile Number"}
+              </span>
+            </div>
             <div className="flex justify-between">
               <span className="text-slate-500">Timestamp:</span>
               <span>{new Date(transactionResult.date).toLocaleString()}</span>
@@ -305,7 +450,7 @@ export default function SendMoneyPage() {
             <div className="flex justify-between">
               <span className="text-slate-500">Status:</span>
               <span className="text-emerald-400 font-semibold">
-                Instant Settled (Database)
+                Instant Settled Payment
               </span>
             </div>
           </div>
@@ -330,7 +475,7 @@ export default function SendMoneyPage() {
               <div className="flex items-center gap-2">
                 <Users className="w-5 h-5 text-indigo-400" />
                 <h2 className="text-base font-semibold text-white">
-                  Registered Users in Database
+                  Registered Users in Contacts
                 </h2>
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 font-medium">
                   Dynamic
@@ -340,7 +485,7 @@ export default function SendMoneyPage() {
                 <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
                 <input
                   type="text"
-                  placeholder="Search user by name/phone..."
+                  placeholder="Search by name, phone, or UPI ID..."
                   value={searchQuery}
                   onChange={handleSearchChange}
                   className="w-full pl-9 pr-3 py-1.5 text-xs bg-[#1a1a27] border border-[#2d2d44] rounded-lg text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
@@ -391,8 +536,13 @@ export default function SendMoneyPage() {
                           )}
                         </div>
                         <p className="text-[11px] text-slate-400 font-mono truncate">
-                          {formatPhone(u.phone)}
+                          {u.phone ? formatPhone(u.phone) : u.email}
                         </p>
+                        {u.upiId && (
+                          <p className="text-[10px] text-indigo-300/90 font-mono truncate">
+                            {u.upiId}
+                          </p>
+                        )}
                       </div>
                     </div>
                   );
@@ -404,45 +554,137 @@ export default function SendMoneyPage() {
           {/* Transfer Form Card */}
           <Card className="bg-[#12121a] border-[#1e1e2e] p-6 sm:p-8 space-y-6">
             <form onSubmit={handleInitiateSend} className="space-y-5">
-              {/* Wallet Balance status bar */}
-              <div className="p-3.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2 text-indigo-300">
-                  <Wallet className="w-4 h-4" />
-                  <span>Available Balance:</span>
+              {/* Wallet Balance & Linked UPI ID status bar */}
+              <div className="p-3.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2 text-indigo-300">
+                    <Wallet className="w-4 h-4" />
+                    <span>Available Balance</span>
+                  </div>
+                  {ownUpi.upiId && (
+                    <p className="text-[11px] text-slate-400 font-mono">
+                      Your UPI: <span className="text-indigo-200">{ownUpi.upiId}</span>
+                    </p>
+                  )}
                 </div>
                 <span className="font-bold text-white text-sm">
                   {formatCurrency(wallet?.balance ?? 0)}
                 </span>
               </div>
 
-              {/* Step A: Recipient Phone */}
-              <div className="space-y-2">
-                <div className="flex gap-2 items-end">
-                  <div className="flex-1">
-                    <Input
-                      label="Recipient Mobile Number"
-                      type="tel"
-                      placeholder="e.g. 9876543211"
-                      value={phone}
-                      onChange={(e) => {
-                        setPhone(e.target.value);
-                        if (recipient) setRecipient(null);
-                      }}
-                      leftIcon={<Phone className="w-4 h-4" />}
-                      maxLength={10}
-                      required
-                    />
-                  </div>
-                  <Button
+              {/* Step A: Recipient via UPI ID / QR Code OR Mobile Number */}
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#0a0a0f] border border-[#1e1e2e]">
+                  <button
                     type="button"
-                    variant="secondary"
-                    onClick={handlePhoneLookup}
-                    loading={isLookingUp}
-                    className="h-11 px-4 text-xs font-semibold"
+                    onClick={() => setPaymentMode("upi")}
+                    className={`py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                      paymentMode === "upi"
+                        ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/25"
+                        : "text-slate-400 hover:text-white"
+                    }`}
                   >
-                    Verify
-                  </Button>
+                    <QrCode className="w-3.5 h-3.5" />
+                    Pay via UPI ID / QR
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMode("phone")}
+                    className={`py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                      paymentMode === "phone"
+                        ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/25"
+                        : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    Pay via Mobile Number
+                  </button>
                 </div>
+
+                {paymentMode === "upi" ? (
+                  <div className="space-y-2">
+                    <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
+                      <div className="flex-1">
+                        <Input
+                          label="Recipient PayFlow UPI ID or QR Link"
+                          type="text"
+                          placeholder="e.g. 9876543210.a1b2c3@payflow"
+                          value={upiInput}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setUpiInput(val);
+                            if (recipient) setRecipient(null);
+                            if (/^upi:\/\//i.test(val.trim())) {
+                              verifyRecipientIdentifier(val, "upi");
+                            }
+                          }}
+                          leftIcon={<AtSign className="w-4 h-4" />}
+                          required={!recipient}
+                        />
+                      </div>
+                      <div className="flex gap-2">
+                        <input
+                          ref={qrFileInputRef}
+                          type="file"
+                          accept="image/*"
+                          onChange={handleQrImageUpload}
+                          className="hidden"
+                        />
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          onClick={() => qrFileInputRef.current?.click()}
+                          disabled={isLookingUp}
+                          leftIcon={<Upload className="w-3.5 h-3.5" />}
+                          className="h-11 px-3 text-xs font-semibold"
+                          title="Scan QR Code Image"
+                        >
+                          QR Image
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          onClick={() => verifyRecipientIdentifier(upiInput, "upi")}
+                          loading={isLookingUp}
+                          className="h-11 px-4 text-xs font-semibold"
+                        >
+                          Verify
+                        </Button>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Enter the recipient&apos;s wallet-linked UPI ID shown below their QR Code, paste a{" "}
+                      <span className="font-mono text-slate-400">upi://pay?...</span> link, or upload their QR PNG.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="flex gap-2 items-end">
+                    <div className="flex-1">
+                      <Input
+                        label="Recipient Mobile Number"
+                        type="tel"
+                        placeholder="e.g. 9876543211"
+                        value={phone}
+                        onChange={(e) => {
+                          setPhone(e.target.value.replace(/\D/g, "").slice(0, 10));
+                          if (recipient) setRecipient(null);
+                        }}
+                        leftIcon={<Phone className="w-4 h-4" />}
+                        maxLength={10}
+                        required={!recipient}
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => verifyRecipientIdentifier(phone, "phone")}
+                      loading={isLookingUp}
+                      className="h-11 px-4 text-xs font-semibold"
+                    >
+                      Verify
+                    </Button>
+                  </div>
+                )}
 
                 {/* Recipient Preview Badge */}
                 {recipient && (
@@ -452,17 +694,22 @@ export default function SendMoneyPage() {
                         {getInitials(recipient.name)}
                       </div>
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <p className="text-sm font-semibold text-white truncate">
                             {recipient.name}
                           </p>
                           <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold">
-                            DATABASE VERIFIED
+                            WALLET VERIFIED
                           </span>
                         </div>
-                        <p className="text-xs text-slate-400">
-                          {formatPhone(recipient.phone)}{" "}
-                          {recipient.email ? `\u2022 ${recipient.email}` : ""}
+                        {recipient.upiId && (
+                          <p className="text-[11px] font-mono text-indigo-300 truncate">
+                            UPI: {recipient.upiId}
+                          </p>
+                        )}
+                        <p className="text-xs text-slate-400 truncate">
+                          {recipient.phone ? formatPhone(recipient.phone) : ""}{" "}
+                          {recipient.email ? `${recipient.phone ? "• " : ""}${recipient.email}` : ""}
                         </p>
                       </div>
                     </div>
@@ -471,6 +718,7 @@ export default function SendMoneyPage() {
                       onClick={() => {
                         setRecipient(null);
                         setPhone("");
+                        setUpiInput("");
                       }}
                       className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700/50"
                       title="Clear recipient"
@@ -508,7 +756,30 @@ export default function SendMoneyPage() {
                 </div>
               </div>
 
-              {/* Step C: Description Note */}
+              {/* Step C: Category Selection */}
+              <div className="space-y-2">
+                <label className="block text-xs font-semibold text-slate-300">
+                  Category
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {paymentCategories.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setCategory(cat)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-all ${
+                        category === cat
+                          ? "bg-indigo-500/20 border-indigo-500 text-indigo-300 shadow-sm"
+                          : "bg-[#1a1a27] border-[#2d2d44] text-slate-400 hover:text-white hover:border-slate-500"
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Step D: Description Note */}
               <Input
                 label="Note / Purpose (Optional)"
                 placeholder="e.g. Rent share, Dinner, Coffee"
@@ -548,11 +819,27 @@ export default function SendMoneyPage() {
               </span>
             </div>
             <div className="flex justify-between items-center text-sm">
-              <span className="text-slate-400">Recipient Phone:</span>
-              <span className="text-slate-300 font-mono">
-                {recipient ? formatPhone(recipient.phone) : phone}
+              <span className="text-slate-400">Payment Channel:</span>
+              <span className="text-indigo-300 font-semibold">
+                {paymentMode === "upi" ? "PayFlow UPI ID" : "Mobile Number"}
               </span>
             </div>
+            {(recipient?.upiId || paymentMode === "upi") && (
+              <div className="flex justify-between items-center text-sm gap-2">
+                <span className="text-slate-400 shrink-0">Recipient UPI ID:</span>
+                <span className="text-slate-200 font-mono text-xs truncate">
+                  {recipient?.upiId || upiInput}
+                </span>
+              </div>
+            )}
+            {recipient?.phone && (
+              <div className="flex justify-between items-center text-sm">
+                <span className="text-slate-400">Recipient Phone:</span>
+                <span className="text-slate-300 font-mono">
+                  {formatPhone(recipient.phone)}
+                </span>
+              </div>
+            )}
             {description && (
               <div className="flex justify-between items-center text-sm">
                 <span className="text-slate-400">Description:</span>

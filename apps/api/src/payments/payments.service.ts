@@ -17,25 +17,200 @@ export class PaymentsService {
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
+  /**
+   * Computes deterministic PayFlow UPI ID matching the Receive QR Code format:
+   * `<10-digit-mobile | email-local>.<last-6-walletId>@payflow` in O(1).
+   */
+  computePayflowUpiId(
+    user: { id: string; phone?: string | null; email?: string | null },
+    walletId?: string | null,
+  ): string {
+    const normalizedPhone = (user.phone || '').replace(/^\+91/, '').replace(/\D/g, '');
+    const walletSuffix = (walletId || user.id || 'wallet').slice(-6);
+    const identifier = normalizedPhone
+      ? normalizedPhone
+      : (user.email?.split('@')[0] || 'user')
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, '');
+    return `${identifier}.${walletSuffix}@payflow`;
+  }
+
+  private extractPayeeTarget(rawInput: string): {
+    target: string;
+    paymentChannel: 'UPI' | 'MOBILE';
+  } {
+    const trimmed = (rawInput || '').trim();
+    if (!trimmed) {
+      throw new BadRequestException('Recipient Mobile Number or PayFlow UPI ID is required');
+    }
+
+    if (/^upi:\/\//i.test(trimmed)) {
+      const qIdx = trimmed.indexOf('?');
+      if (qIdx === -1) {
+        throw new BadRequestException('Invalid UPI QR link payload');
+      }
+      const params = new URLSearchParams(trimmed.slice(qIdx + 1));
+      const pa = (params.get('pa') || '').trim().toLowerCase();
+      if (!pa) {
+        throw new BadRequestException('UPI QR code does not contain a payee address (pa)');
+      }
+      return { target: pa, paymentChannel: 'UPI' };
+    }
+
+    if (trimmed.includes('@')) {
+      return { target: trimmed.toLowerCase(), paymentChannel: 'UPI' };
+    }
+
+    return { target: trimmed, paymentChannel: 'MOBILE' };
+  }
+
+  /**
+   * Resolves a recipient user + wallet by PayFlow UPI ID (`9876543210.a1b2c3@payflow`),
+   * QR `upi://pay?pa=...` URI, Wallet ID, or 10-digit mobile number.
+   */
+  private async resolveRecipient(rawInput: string) {
+    const { target, paymentChannel } = this.extractPayeeTarget(rawInput);
+
+    const userSelect = {
+      id: true,
+      name: true,
+      phone: true,
+      email: true,
+      isActive: true,
+      isDeleted: true,
+      kycStatus: true,
+      wallet: true,
+    } as const;
+
+    let matchedUser: any = null;
+
+    if (paymentChannel === 'UPI') {
+      const atIdx = target.indexOf('@');
+      const localPart = target.slice(0, atIdx);
+      const domain = target.slice(atIdx + 1);
+
+      if (domain !== 'payflow') {
+        throw new BadRequestException(
+          'Unsupported UPI handle. Please enter a PayFlow UPI ID (e.g. 9876543210.xxxxxx@payflow)',
+        );
+      }
+
+      const dotIdx = localPart.lastIndexOf('.');
+      if (dotIdx > 0) {
+        const prefix = localPart.slice(0, dotIdx);
+        const suffix = localPart.slice(dotIdx + 1);
+
+        if (/^[6-9]\d{9}$/.test(prefix)) {
+          // Exact phone + wallet-suffix match (with fallback to user.id suffix if wallet was loading)
+          matchedUser = await this.prisma.user.findFirst({
+            where: {
+              isActive: true,
+              isDeleted: false,
+              OR: [{ phone: prefix }, { phone: `+91${prefix}` }],
+              AND: [
+                {
+                  OR: [
+                    { wallet: { id: { endsWith: suffix } } },
+                    { id: { endsWith: suffix } },
+                  ],
+                },
+              ],
+            },
+            select: userSelect,
+          });
+        } else if (prefix && suffix) {
+          // Email-based UPI ID (e.g. Google OAuth user without phone)
+          const candidates = await this.prisma.user.findMany({
+            where: {
+              isActive: true,
+              isDeleted: false,
+              email: { startsWith: prefix[0], mode: 'insensitive' },
+              OR: [
+                { wallet: { id: { endsWith: suffix } } },
+                { id: { endsWith: suffix } },
+              ],
+            },
+            select: userSelect,
+            take: 10,
+          });
+          matchedUser =
+            candidates.find(
+              (u) => this.computePayflowUpiId(u, u.wallet?.id) === target,
+            ) || null;
+        }
+      } else if (/^[6-9]\d{9}$/.test(localPart)) {
+        matchedUser = await this.prisma.user.findFirst({
+          where: {
+            isActive: true,
+            isDeleted: false,
+            OR: [{ phone: localPart }, { phone: `+91${localPart}` }],
+          },
+          select: userSelect,
+        });
+      }
+    } else {
+      const cleanPhone = target.replace(/^\+91/, '').replace(/\D/g, '');
+      if (/^[6-9]\d{9}$/.test(cleanPhone)) {
+        matchedUser = await this.prisma.user.findFirst({
+          where: {
+            isActive: true,
+            isDeleted: false,
+            OR: [
+              { phone: target },
+              { phone: cleanPhone },
+              { phone: `+91${cleanPhone}` },
+            ],
+          },
+          select: userSelect,
+        });
+      } else if (target.length >= 16) {
+        matchedUser = await this.prisma.user.findFirst({
+          where: {
+            isActive: true,
+            isDeleted: false,
+            wallet: { id: target },
+          },
+          select: userSelect,
+        });
+      } else {
+        throw new BadRequestException(
+          'Please enter a valid 10-digit mobile number or PayFlow UPI ID',
+        );
+      }
+    }
+
+    if (!matchedUser || !matchedUser.isActive || matchedUser.isDeleted) {
+      throw new NotFoundException(
+        paymentChannel === 'UPI'
+          ? 'No active PayFlow wallet found for this UPI ID'
+          : 'User not found with this mobile number',
+      );
+    }
+
+    return {
+      user: matchedUser,
+      upiId: this.computePayflowUpiId(matchedUser, matchedUser.wallet?.id),
+      paymentChannel,
+    };
+  }
+
   async sendMoney(userId: string, dto: SendMoneyDto) {
-    // 1. Fetch sender & recipient concurrently (reduces pre-transfer RTT from 2 to 1)
-    const cleanRecipientPhone = dto.recipientPhone.replace(/^\+91/, '').replace(/\D/g, '');
-    const [sender, recipient] = await Promise.all([
+    const rawIdentifier =
+      dto.recipientIdentifier?.trim() ||
+      dto.recipientUpiId?.trim() ||
+      dto.recipientPhone?.trim() ||
+      '';
+
+    // 1. Fetch sender & resolve recipient (supports UPI ID, upi://pay QR URI, Wallet ID, or Mobile) concurrently
+    const [sender, resolved] = await Promise.all([
       this.prisma.user.findUnique({
         where: { id: userId },
         include: { wallet: true },
       }),
-      this.prisma.user.findFirst({
-        where: {
-          OR: [
-            { phone: dto.recipientPhone },
-            { phone: cleanRecipientPhone },
-            { phone: `+91${cleanRecipientPhone}` },
-          ],
-        },
-        include: { wallet: true },
-      }),
+      this.resolveRecipient(rawIdentifier),
     ]);
+
+    const { user: recipient, upiId: recipientUpiId, paymentChannel } = resolved;
 
     if (!sender || !sender.wallet) throw new NotFoundException('Sender wallet not found');
     if (sender.wallet.isLocked) throw new BadRequestException('Sender wallet is locked');
@@ -100,9 +275,13 @@ export class PaymentsService {
           referenceId: refId,
           metadata: {
             senderPhone: sender.phone,
+            senderUpiId: this.computePayflowUpiId(sender, sender.wallet?.id),
             recipientPhone: recipient.phone,
+            recipientUpiId,
             recipientName: recipient.name,
+            paymentMethod: paymentChannel,
             note: transferNote,
+            ...(dto.category ? { category: dto.category.trim() } : {}),
           },
         },
       });
@@ -124,11 +303,13 @@ export class PaymentsService {
       transactionId: transaction.id,
       referenceId: transaction.referenceId,
       amount: dto.amount,
+      paymentMethod: paymentChannel,
       recipient: {
         id: recipient.id,
         name: recipient.name,
         phone: recipient.phone,
         email: recipient.email,
+        upiId: recipientUpiId,
       },
     };
   }
@@ -137,15 +318,17 @@ export class PaymentsService {
     const where: any = {
       id: { not: userId },
       isActive: true,
+      isDeleted: false,
       wallet: { isNot: null },
     };
 
     if (query && query.trim()) {
       const q = query.trim();
+      const upiPrefix = q.includes('@') ? q.split('@')[0].split('.')[0] : q;
       where.OR = [
         { name: { contains: q, mode: 'insensitive' } },
-        { phone: { contains: q } },
-        { email: { contains: q, mode: 'insensitive' } },
+        { phone: { contains: upiPrefix } },
+        { email: { contains: upiPrefix, mode: 'insensitive' } },
       ];
     }
 
@@ -173,6 +356,7 @@ export class PaymentsService {
       name: u.name,
       phone: u.phone,
       email: u.email,
+      upiId: this.computePayflowUpiId(u, u.wallet?.id),
       isVerified: u.kycStatus === 'VERIFIED',
       hasWallet: !!u.wallet && !u.wallet.isLocked,
     }));
@@ -294,39 +478,15 @@ export class PaymentsService {
     };
   }
 
-  async lookupUser(phone: string) {
-    const cleanPhone = phone.replace(/^\+91/, '').replace(/\D/g, '');
-    const user = await this.prisma.user.findFirst({
-      where: {
-        OR: [
-          { phone },
-          { phone: `+91${cleanPhone}` },
-          { phone: cleanPhone },
-        ],
-      },
-      select: {
-        id: true,
-        name: true,
-        phone: true,
-        email: true,
-        isActive: true,
-        kycStatus: true,
-        wallet: {
-          select: {
-            id: true,
-            isLocked: true,
-          },
-        },
-      },
-    });
-    if (!user || !user.isActive) {
-      throw new NotFoundException('User not found with this mobile number');
-    }
+  async lookupUser(identifier: string) {
+    const { user, upiId, paymentChannel } = await this.resolveRecipient(identifier);
     return {
       id: user.id,
       name: user.name,
       phone: user.phone,
       email: user.email,
+      upiId,
+      matchedBy: paymentChannel,
       isVerified: user.kycStatus === 'VERIFIED',
       hasWallet: !!user.wallet && !user.wallet.isLocked,
     };

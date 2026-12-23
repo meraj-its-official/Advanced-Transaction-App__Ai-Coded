@@ -53,6 +53,25 @@ model User {
   passwordHash  String?
   pin           String?
   kycStatus     KycStatus @default(PENDING)
+  ekycNumber    String?   @unique
+  ekycYear      Int?
+  ekycVerifiedAt DateTime?
+  ekycExpiresAt DateTime?
+  aadhaarHash   String?
+  aadhaarLast4  String?
+  panNumber     String?
+  ekycLinkedPhone String?
+  dob           String?
+  guardianName  String?
+  street        String?
+  city          String?
+  district      String?
+  state         String?
+  pincode       String?
+  fullAddress   String?
+  annualIncome  String?
+  occupation    String?
+  nomineeName   String?
   isActive      Boolean   @default(true)
   isDeleted     Boolean   @default(false)
   deletedAt     DateTime?
@@ -154,15 +173,21 @@ model Transaction {
 }
 
 model BankAccount {
-  id            String   @id @default(cuid())
-  userId        String
-  accountNumber String
-  ifscCode      String
-  bankName      String
-  holderName    String
-  isVerified    Boolean  @default(false)
-  isPrimary     Boolean  @default(false)
-  createdAt     DateTime @default(now())
+  id             String    @id @default(cuid())
+  userId         String
+  accountNumber  String
+  ifscCode       String
+  branchName     String?
+  bankName       String
+  holderName     String
+  cifsNumber     String?
+  ekycNumber     String?
+  accountOrigin  String    @default("LINKED")
+  kycVerifiedAt  DateTime?
+  ekycExpiresAt  DateTime?
+  isVerified     Boolean   @default(false)
+  isPrimary      Boolean   @default(false)
+  createdAt      DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id])
 }

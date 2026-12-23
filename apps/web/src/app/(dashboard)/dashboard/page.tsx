@@ -23,6 +23,7 @@ import {
   CartesianGrid,
 } from "recharts";
 import { WalletBalanceCard } from "@/components/features/wallet-balance-card";
+import { ReceiveQrModal } from "@/components/features/receive-qr-modal";
 import {
   TransactionCard,
   TransactionItem,
@@ -74,6 +75,7 @@ export default function DashboardPage() {
     TransactionItem[]
   >([]);
   const [loading, setLoading] = useState(true);
+  const [isQrModalOpen, setIsQrModalOpen] = useState(false);
 
   useEffect(() => {
     async function loadDashboard() {
@@ -164,6 +166,13 @@ export default function DashboardPage() {
       <WalletBalanceCard
         balance={wallet?.balance ?? stats.walletBalance}
         currency={wallet?.currency ?? "INR"}
+        onScanQrClick={() => setIsQrModalOpen(true)}
+      />
+
+      {/* Receive Payment QR Modal */}
+      <ReceiveQrModal
+        isOpen={isQrModalOpen}
+        onClose={() => setIsQrModalOpen(false)}
       />
 
       {/* Stats Summary Grid */}

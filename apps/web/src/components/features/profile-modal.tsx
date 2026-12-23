@@ -1,9 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  User as UserIcon,
   Mail,
   Phone,
   ShieldCheck,
@@ -15,12 +14,13 @@ import {
   Copy,
   Check,
   AlertTriangle,
-  ExternalLink,
+  LogOut,
+  Pencil,
+  X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useAuthStore } from '@/store/auth.store';
 import { authApi } from '@/lib/api';
@@ -33,11 +33,25 @@ interface ProfileModalProps {
 
 export function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
   const router = useRouter();
-  const { user, wallet, logout } = useAuthStore();
+  const { user, wallet, setUser, logout } = useAuthStore();
   const [copiedWalletId, setCopiedWalletId] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteInput, setDeleteInput] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+
+  // Add / Update Mobile Number state
+  const [isEditingPhone, setIsEditingPhone] = useState(false);
+  const [phoneInput, setPhoneInput] = useState('');
+  const [isSavingPhone, setIsSavingPhone] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setIsEditingPhone(false);
+      setShowDeleteConfirm(false);
+      setDeleteInput('');
+    }
+  }, [isOpen]);
 
   const copyWalletId = () => {
     if (wallet?.id) {
@@ -45,6 +59,53 @@ export function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
       setCopiedWalletId(true);
       toast.success('Wallet ID copied to clipboard');
       setTimeout(() => setCopiedWalletId(false), 2000);
+    }
+  };
+
+  const startEditingPhone = () => {
+    const cleanExisting = (user?.phone || '').replace(/^\+91/, '').replace(/\D/g, '');
+    setPhoneInput(cleanExisting);
+    setIsEditingPhone(true);
+  };
+
+  const handleSavePhone = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanPhone = phoneInput.trim().replace(/^\+91/, '').replace(/\D/g, '');
+    if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+      toast.error('Please enter a valid 10-digit Indian mobile number');
+      return;
+    }
+
+    if (!user) return;
+
+    try {
+      setIsSavingPhone(true);
+      const res = await authApi.updatePhone(cleanPhone);
+      const updatedPhone = res.data?.data?.phone || res.data?.phone || cleanPhone;
+      setUser({ ...user, phone: updatedPhone });
+      setIsEditingPhone(false);
+      toast.success(
+        user.phone ? 'Mobile number updated successfully' : 'Mobile number added successfully'
+      );
+    } catch (err: any) {
+      toast.error(
+        err.response?.data?.message || 'Failed to update mobile number. Please try again.'
+      );
+    } finally {
+      setIsSavingPhone(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      setIsSigningOut(true);
+      await authApi.logout().catch(() => {});
+      logout();
+      onClose();
+      toast.success('Signed out successfully');
+      router.push('/login');
+    } finally {
+      setIsSigningOut(false);
     }
   };
 
@@ -73,32 +134,105 @@ export function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
 
   if (!user) return null;
 
+  const formattedPhone = user.phone
+    ? user.phone.startsWith('+91')
+      ? user.phone
+      : `+91 ${user.phone}`
+    : null;
+
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Account Profile">
       {!showDeleteConfirm ? (
-        <div className="space-y-6">
+        <div className="space-y-5">
           {/* User Hero Card */}
-          <div className="flex items-center gap-4 p-4 rounded-2xl bg-gradient-to-r from-indigo-500/10 via-purple-500/10 to-transparent border border-indigo-500/20">
-            <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-indigo-500 to-violet-500 text-white font-black text-2xl flex items-center justify-center shadow-lg shadow-indigo-500/30 shrink-0">
-              {getInitials(user.name || 'User')}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-lg font-bold text-white truncate">{user.name}</h3>
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                  <ShieldCheck className="w-3 h-3" />
-                  {user.isVerified ? 'Verified' : 'Active'}
-                </span>
+          <div className="p-4 rounded-2xl bg-gradient-to-r from-indigo-500/10 via-purple-500/10 to-transparent border border-indigo-500/20 space-y-3">
+            <div className="flex items-center gap-4">
+              <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-indigo-500 to-violet-500 text-white font-black text-2xl flex items-center justify-center shadow-lg shadow-indigo-500/30 shrink-0">
+                {getInitials(user.name || 'User')}
               </div>
-              <p className="text-xs text-slate-400 mt-1 flex items-center gap-1.5 truncate">
-                <Mail className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                {user.email}
-              </p>
-              <p className="text-xs text-slate-400 mt-0.5 flex items-center gap-1.5">
-                <Phone className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                {user.phone ? (user.phone.startsWith('+91') ? user.phone : `+91 ${user.phone}`) : 'No phone'}
-              </p>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-lg font-bold text-white truncate">{user.name}</h3>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                    <ShieldCheck className="w-3 h-3" />
+                    {user.isVerified ? 'Verified' : 'Active'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400 mt-1 flex items-center gap-1.5 truncate">
+                  <Mail className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  {user.email}
+                </p>
+
+                {!isEditingPhone && (
+                  <div className="mt-1 flex items-center justify-between gap-2 flex-wrap">
+                    <p className="text-xs text-slate-400 flex items-center gap-1.5">
+                      <Phone className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                      {formattedPhone ? (
+                        <span className="text-slate-200 font-mono">{formattedPhone}</span>
+                      ) : (
+                        <span className="text-amber-400 font-medium">No mobile linked</span>
+                      )}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={startEditingPhone}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 px-2 py-0.5 rounded-md bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/20 transition-colors"
+                    >
+                      <Pencil className="w-3 h-3" />
+                      {formattedPhone ? 'Update' : 'Add Mobile'}
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
+
+            {/* Inline Add/Update Mobile Number Form */}
+            {isEditingPhone && (
+              <form
+                onSubmit={handleSavePhone}
+                className="pt-3 border-t border-indigo-500/20 space-y-2 animate-fade-in"
+              >
+                <label className="block text-[11px] font-semibold text-slate-300">
+                  {formattedPhone
+                    ? 'Update Mobile Number'
+                    : 'Link Mobile Number (Required for P2P Transfers)'}
+                </label>
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-slate-400">
+                      +91
+                    </span>
+                    <input
+                      type="tel"
+                      maxLength={10}
+                      value={phoneInput}
+                      onChange={(e) => setPhoneInput(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                      placeholder="10-digit mobile number"
+                      className="w-full pl-11 pr-3 py-2 text-xs font-mono bg-[#12121a] border border-[#2d2d44] rounded-xl text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
+                      autoFocus
+                    />
+                  </div>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    variant="primary"
+                    loading={isSavingPhone}
+                    leftIcon={<Check className="w-3.5 h-3.5" />}
+                  >
+                    Save
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setIsEditingPhone(false)}
+                    disabled={isSavingPhone}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </Button>
+                </div>
+              </form>
+            )}
           </div>
 
           {/* Wallet & Security Info Grid */}
@@ -164,6 +298,25 @@ export function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
             <span className="text-slate-200 font-medium">
               {user.createdAt ? formatDate(user.createdAt) : '2026'}
             </span>
+          </div>
+
+          {/* Sign Out Action */}
+          <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#12121a] border border-[#1e1e2e]">
+            <div>
+              <p className="text-xs font-semibold text-slate-200">Session Control</p>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Sign out safely from your active PayFlow session
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleSignOut}
+              loading={isSigningOut}
+              leftIcon={<LogOut className="w-3.5 h-3.5" />}
+            >
+              Sign Out
+            </Button>
           </div>
 
           {/* Danger Zone: Delete Account */}

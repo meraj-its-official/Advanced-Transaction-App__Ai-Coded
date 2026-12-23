@@ -10,10 +10,20 @@ import {
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class SendMoneyDto {
-  @ApiProperty({ example: '9876543210', description: 'Recipient phone number' })
+  @ApiPropertyOptional({ example: '9876543210', description: 'Recipient mobile number (or UPI ID)' })
   @IsString()
-  @IsNotEmpty()
-  recipientPhone: string;
+  @IsOptional()
+  recipientPhone?: string;
+
+  @ApiPropertyOptional({ example: '9876543210.a1b2c3@payflow', description: 'Recipient PayFlow UPI ID' })
+  @IsString()
+  @IsOptional()
+  recipientUpiId?: string;
+
+  @ApiPropertyOptional({ example: '9876543210.a1b2c3@payflow', description: 'Unified recipient Mobile Number, PayFlow UPI ID, or upi://pay QR URI' })
+  @IsString()
+  @IsOptional()
+  recipientIdentifier?: string;
 
   @ApiProperty({ example: 500, description: 'Amount in INR' })
   @IsNumber()
@@ -30,6 +40,11 @@ export class SendMoneyDto {
   @IsString()
   @IsOptional()
   description?: string;
+
+  @ApiPropertyOptional({ example: 'Food & Dining' })
+  @IsString()
+  @IsOptional()
+  category?: string;
 
   @ApiProperty({ example: '1234', description: 'Transaction PIN' })
   @IsString()

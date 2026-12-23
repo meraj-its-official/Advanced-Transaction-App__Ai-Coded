@@ -94,6 +94,7 @@ export const authApi = {
   refresh: (refreshToken: string) =>
     api.post('/auth/refresh', { refreshToken }),
   profile: () => api.get('/auth/profile'),
+  updatePhone: (phone: string) => api.patch('/auth/phone', { phone }),
   setPin: (data: { pin: string; password?: string }) =>
     api.post('/auth/set-pin', data),
   forgotPassword: (email: string) =>
@@ -127,17 +128,55 @@ export const walletApi = {
       holderName: data.holderName || data.accountHolderName,
     }),
   deleteBankAccount: (id: string) => api.delete(`/bank-accounts/${id}`),
+  getEkycStatus: () => api.get('/bank-accounts/ekyc-status'),
+  sendEkycOtp: (data: {
+    aadhaarNumber: string;
+    panNumber: string;
+    mobileNumber: string;
+    email?: string;
+  }) => api.post('/bank-accounts/ekyc/send-otp', data),
+  verifyEkyc: (data: {
+    aadhaarNumber: string;
+    panNumber: string;
+    mobileNumber: string;
+    otp: string;
+  }) => api.post('/bank-accounts/ekyc', data),
+  openNewBankAccount: (data: {
+    bankName: string;
+    ifscPrefix?: string;
+    aadhaarNumber: string;
+    panNumber: string;
+    fullName: string;
+    dob: string;
+    guardianName: string;
+    street: string;
+    city: string;
+    district: string;
+    state: string;
+    pincode: string;
+    fullAddress?: string;
+    annualIncome: string;
+    occupation: string;
+    mobileNumber: string;
+    email: string;
+    nomineeName?: string;
+    otp: string;
+  }) => api.post('/bank-accounts/open-account', data),
 };
 
 export const paymentsApi = {
   sendMoney: (data: {
-    recipientPhone: string;
+    recipientPhone?: string;
+    recipientUpiId?: string;
+    recipientIdentifier?: string;
     amount: number;
     description?: string;
     note?: string;
+    category?: string;
     pin: string;
   }) => api.post('/payments/send', data),
-  lookupUser: (phone: string) => api.get(`/payments/lookup/${phone}`),
+  lookupUser: (identifier: string) =>
+    api.get('/payments/lookup', { params: { identifier } }),
   getRecipients: (query?: string) => api.get('/payments/recipients', { params: { query } }),
   getTransactions: (params?: {
     page?: number;
